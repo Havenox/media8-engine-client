@@ -6,6 +6,7 @@ Este workspace é o **cliente leve de produção** conectado ao servidor **`medi
 - **NÃO** leia `m8.py` nem `README.md` durante uso normal; execute direto `python m8.py <comando>`.
 - **NÃO** escreva `curl`, scripts ad-hoc ou loops de polling na mão; `m8.py` já cuida de streaming SHA-256, retries e downloads.
 - Use `python m8.py words <id> --table` (ou JSON compacto) em vez de tentar ler arquivos inteiros de transcrição.
+- Ao receber links externos (YouTube, Reels, TikTok, etc.), use `python m8.py ingest-url "<url>" --intent <inspect|return|rea_analyze|save_inbox|save_reference|save_asset>`; se retornar `AUTH_REQUIRED`/`COOKIE_EXPIRED`/`CHALLENGE_REQUIRED`, pare imediatamente e avise o usuário sem insistir.
 
 ## Configuração Inicial e Alteração de Pastas
 - Se `python m8.py config --show` retornar `configured: false` (ou se a pessoa pedir para trocar pastas/URL/brand-kit):

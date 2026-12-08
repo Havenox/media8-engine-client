@@ -17,10 +17,16 @@ Todo processamento roda no servidor `media8-engine` (`:8780`) com **GPU Lock ún
 
 ## Fluxo Padrão de Produção (7 Passos)
 
-### 1. Projeto & Ingestão Streaming
+### 1. Projeto, Ingestão de Arquivos & Links Externos
 - Crie o projeto em `HOT`: `python m8.py init <slug>`
-- Envie brutos (`.MOV`/`.mp4`/fotos): `python m8.py upload <slug> "<arquivo_ou_pasta>" --target inbox`
-- Se houver vídeo de referência visual: `python m8.py upload <slug> "<ref.mp4>" --target references`
+- Envie brutos locais (`.MOV`/`.mp4`/fotos): `python m8.py upload <slug> "<arquivo_ou_pasta>" --target inbox`
+- Se houver vídeo de referência local: `python m8.py upload <slug> "<ref.mp4>" --target references`
+- Se o usuário colar um **link** (YouTube, Shorts, Instagram, TikTok, X, MP4 direto), use `ingest-url` com o `intent` exato (nunca deixa lixo em disco no servidor):
+  - Só checar duração/formato antes: `python m8.py ingest-url "<url>" --intent inspect`
+  - Trazer para o computador local sem salvar no servidor: `python m8.py ingest-url "<url>" --intent return --out "<destino.mp4>"`
+  - Engenharia reversa (`rea-video` GPU) com limpeza automática: `python m8.py ingest-url "<url>" --intent rea_analyze --lang pt`
+  - Salvar em projeto `HOT` (`inbox`, `references` ou `derived/brolls/` com `-g 12`): `--intent save_inbox|save_reference|save_asset --project <slug>`
+  - *(Se retornar `AUTH_REQUIRED`, `COOKIE_EXPIRED` ou `CHALLENGE_REQUIRED`, pare imediatamente e informe o usuário — não faça loop.)*
 - Meça áudio antes de cortar: `python m8.py noise-check <slug>`
 
 ### 2. Corte na Onda (`<0,25s`) & Transcrição na Onda

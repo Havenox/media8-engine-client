@@ -560,6 +560,80 @@ def cmd_purge_total(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ingest_url(args: argparse.Namespace) -> int:
+    body: dict[str, Any] = {
+        "url": args.url,
+        "intent": args.intent,
+        "project_id": args.project,
+        "target_name": args.name,
+        "subdir": args.subdir,
+        "overwrite": args.overwrite,
+        "lang": args.lang,
+        "prepare_broll": not args.no_prepare_broll,
+    }
+    if args.max_height is not None:
+        body["max_height"] = args.max_height
+
+    if args.intent != "return":
+        _emit(_http_json("POST", "/v1/ingest-url", body, timeout=1800))
+        return 0
+
+    if args.out:
+        dest = Path(args.out).expanduser().resolve()
+    else:
+        base_dir = _output_dir() or Path.cwd()
+        fname = args.name or "ingest_download.mp4"
+        if not fname.lower().endswith(".mp4"):
+            fname = f"{Path(fname).stem}.mp4"
+        dest = (base_dir / fname).resolve()
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(f"{dest.name}.part")
+    url = f"{_base_url()}/v1/ingest-url"
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", **_auth_headers()},
+        method="POST",
+    )
+    h = hashlib.sha256()
+    total = 0
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as resp:
+            with part.open("wb") as out:
+                while True:
+                    chunk = resp.read(CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    h.update(chunk)
+                    out.write(chunk)
+            expected_sha = (resp.headers.get("X-Media-Sha256") or "").strip().lower()
+            actual_sha = h.hexdigest()
+            if expected_sha and actual_sha != expected_sha:
+                raise RuntimeError(f"SHA-256 divergente no retorno: esperado {expected_sha}, recebido {actual_sha}")
+            part.replace(dest)
+            _emit(
+                {
+                    "intent": "return",
+                    "local_file": str(dest),
+                    "size_bytes": total,
+                    "sha256": actual_sha,
+                    "platform": resp.headers.get("X-Source-Platform"),
+                    "duration": resp.headers.get("X-Media-Duration"),
+                    "auth_mode": resp.headers.get("X-Auth-Mode"),
+                }
+            )
+            return 0
+    except urllib.error.HTTPError as exc:
+        part.unlink(missing_ok=True)
+        err = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} em /v1/ingest-url: {err}") from exc
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="m8.py", description="Cliente CLI leve para media8-engine.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -724,6 +798,23 @@ def build_parser() -> argparse.ArgumentParser:
     pg.add_argument("project_id")
     pg.add_argument("--confirm-slug", required=True)
     pg.set_defaults(func=cmd_purge_total)
+
+    iu = sub.add_parser("ingest-url")
+    iu.add_argument("url")
+    iu.add_argument(
+        "--intent",
+        default="inspect",
+        choices=["inspect", "return", "rea_analyze", "save_inbox", "save_reference", "save_asset"],
+    )
+    iu.add_argument("--project")
+    iu.add_argument("--name")
+    iu.add_argument("--subdir", default="")
+    iu.add_argument("--out")
+    iu.add_argument("--lang", default="en", choices=["en", "zh"])
+    iu.add_argument("--max-height", type=int)
+    iu.add_argument("--overwrite", action="store_true")
+    iu.add_argument("--no-prepare-broll", action="store_true")
+    iu.set_defaults(func=cmd_ingest_url)
 
     return p
 

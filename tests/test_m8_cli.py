@@ -90,6 +90,22 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if parsed.path == "/v1/ingest-url":
+            intent = body.get("intent")
+            if intent == "return":
+                mp4 = b"RETURN_URL_STREAM_BYTES_" * 64
+                sha = hashlib.sha256(mp4).hexdigest()
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Length", str(len(mp4)))
+                self.send_header("X-Media-Sha256", sha)
+                self.send_header("X-Source-Platform", "youtube")
+                self.send_header("X-Media-Duration", "19.0")
+                self.send_header("X-Auth-Mode", "anonymous")
+                self.end_headers()
+                self.wfile.write(mp4)
+                return
+            return self._send_json(200, {"intent": intent, "url": body.get("url"), "platform": "youtube"})
         self._send_json(200, {"ok": True})
 
     def do_POST(self) -> None:  # noqa: N802
@@ -117,6 +133,22 @@ class _MockHandler(http.server.BaseHTTPRequestHandler):
             return self._send_json(200, {"project_id": "demo", "brand_kit": body["spec"].get("brand_kit"), "compiled_scenes": ["s1"]})
         if parsed.path.endswith("/render"):
             return self._send_json(200, {"final_mp4": "/data/m8studio/projects/demo/renders/final.mp4", "qa": {"passou": True, "folha": "/data/m8studio/projects/demo/renders/portao.png"}})
+        if parsed.path == "/v1/ingest-url":
+            intent = body.get("intent")
+            if intent == "return":
+                mp4 = b"RETURN_URL_STREAM_BYTES_" * 64
+                sha = hashlib.sha256(mp4).hexdigest()
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Content-Length", str(len(mp4)))
+                self.send_header("X-Media-Sha256", sha)
+                self.send_header("X-Source-Platform", "youtube")
+                self.send_header("X-Media-Duration", "19.0")
+                self.send_header("X-Auth-Mode", "anonymous")
+                self.end_headers()
+                self.wfile.write(mp4)
+                return
+            return self._send_json(200, {"intent": intent, "url": body.get("url"), "platform": "youtube"})
         self._send_json(200, {"ok": True})
 
 
@@ -207,9 +239,19 @@ class TestM8Cli(unittest.TestCase):
         self._run(["tier", "demo", "--to", "WARM"])
         self._run(["purge-total", "demo", "--confirm-slug", "demo"])
 
+        ins = json.loads(self._run(["ingest-url", "https://youtube.com/watch?v=demo", "--intent", "inspect"]))
+        self.assertEqual(ins["platform"], "youtube")
+        dl_out = self.root / "dl_ref.mp4"
+        ret = json.loads(
+            self._run(["ingest-url", "https://youtube.com/watch?v=demo", "--intent", "return", "--out", str(dl_out)])
+        )
+        self.assertEqual(Path(ret["local_file"]).read_bytes(), b"RETURN_URL_STREAM_BYTES_" * 64)
+        self.assertEqual(ret["platform"], "youtube")
+
     def test_help_cli_invocation(self) -> None:
         res = subprocess.run([sys.executable, str(CLIENT_ROOT / "m8.py"), "--help"], capture_output=True, text=True, check=True)
         self.assertIn("wave-cut", res.stdout)
+        self.assertIn("ingest-url", res.stdout)
         self.assertIn("purge-total", res.stdout)
 
 
