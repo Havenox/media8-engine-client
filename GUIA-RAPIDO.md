@@ -1,0 +1,126 @@
+Imagina assim antes de começar (leia em 15 segundos):
+
+- **O PC forte da casa (`192.168.18.18`) é a cozinha.** É ele que corta, legenda, tira fundo e finaliza o vídeo.
+- **O seu computador/notebook é só o controle remoto.** Não pesa nada e não precisa ser um PC potente.
+- **O assistente de IA é o garçom.** Você fala com ele em português normal e ele manda a cozinha trabalhar.
+
+---
+
+# PARTE 1 — Instalação (você faz só UMA VEZ na vida)
+
+Antes de tudo: seu computador precisa estar **no mesmo Wi-Fi / internet da casa** que o PC forte, e ter **Python** instalado.
+
+### Passo 1: Baixar a pasta do controle remoto
+Abra o terminal do seu computador (no Windows: menu Iniciar → digite **PowerShell** e abra), cole o comando abaixo e aperte **Enter**:
+
+```bash
+git clone git@github.com:Havenox/media8-engine-client.git
+cd media8-engine-client
+```
+
+### Passo 2: Ligar o controle remoto na cozinha e escolher sua pasta de projetos
+Cole estes dois comandos (pode trocar `C:\Meus-Projetos-Video` pela pasta onde você gosta de guardar seus projetos):
+
+```bash
+python m8.py config --url http://192.168.18.18:8780 --projects-root "C:\Meus-Projetos-Video" --create-dirs
+python m8.py check
+```
+
+- Apareceu **`"ok": true`** na tela? **Acabou a instalação!** Você nunca mais precisa fazer a Parte 1.
+- **Detalhe importante:** nessa instalação você **NÃO** escolhe visual de vídeo, nem qual vídeo vai editar. Isso você escolhe **na hora de cada projeto**.
+
+---
+
+# PARTE 2 — Como guardar os arquivos de cada vídeo
+
+Dentro da pasta `C:\Meus-Projetos-Video`, crie **uma pastinha para cada vídeo** que você quiser editar.
+
+Dentro da pastinha do vídeo, o jeito mais organizado é assim:
+
+```text
+C:\Meus-Projetos-Video\
+└── video-dra-maria-01\
+    ├── brutos\        ← joga aqui o vídeo gravado na câmera ou celular
+    ├── assets\        ← (opcional) logo, fotos, vídeos extras pra aparecerem na tela
+    ├── referencias\   ← (opcional) vídeo de exemplo OU um bloco de notas com links do Instagram/YouTube
+    └── prontos\       ← NÃO mexe: o vídeo pronto vai aparecer aqui sozinho!
+```
+
+> **Preguiça de criar subpastas?** Tudo bem! Se você só jogar o vídeo solto dentro de `video-dra-maria-01\` ele também entende. E se quiser deixar o projeto em **qualquer outra pasta** do seu PC (no Desktop, no HD externo, no Downloads), também funciona — é só mandar o caminho no chat.
+
+---
+
+# PARTE 3 — Como pedir a edição (1 vídeo ou 10 de uma vez!)
+
+Abra a pasta `media8-engine-client` no seu aplicativo de assistente de IA (Antigravity, Cursor, Codex, Claude etc.) e **converse normal em português**.
+
+### Opção A — Você não sabe o que escrever (deixa o assistente perguntar)
+Escreva só:
+> **"Quero editar um vídeo novo."**
+
+O assistente vai olhar sua pasta sozinho e te perguntar só **3 coisas**:
+1. **Qual projeto** (ou quais projetos) você quer fazer agora?
+2. **Qual estilo visual usar?** Ele te mostra a lista dos estilos que já existem.
+   - Já existe um que você gosta? Só falar o nome dele.
+   - **Não existe ainda?** Manda um link de um Reels/YouTube que você curte e diz o que quer (*"cores bege e dourado, legenda limpa, cara de clínica chique"*). O assistente estuda o vídeo de referência e **cria um estilo novo** já salvo pro futuro!
+3. **Quer ver antes de finalizar** (padrão) ou **já finalizar direto sem parar**?
+
+---
+
+### Opção B — Você já manda tudo pronto em uma mensagem só (exemplos pra copiar)
+
+**1. Editar 1 vídeo usando um estilo que já existe:**
+> *"Edita o projeto `video-dra-maria-01` no estilo `consultorio-elegancia`. Me mostra a prévia antes de renderizar."*
+
+**2. Editar 1 vídeo criando um estilo NOVO com link do Instagram:**
+> *"Edita o vídeo que está na pasta `D:\Clientes\joao-corte-1`. Ainda não tem estilo pronto: analisa esse Reels como referência `https://www.instagram.com/reel/XXXXX/`, quero fundo escuro, detalhe amarelo e legenda bem limpa. Salva esse estilo como `canal-do-joao` e me mostra a prévia antes de finalizar."*
+
+**3. Mandar 10 vídeos de uma vez (lote):**
+> *"Edita todos os 10 projetos que estão dentro de `C:\Meus-Projetos-Video` usando o estilo `canal-do-joao`. Pode preparar os 10 ao mesmo tempo e me manda os links das prévias quando estiverem prontos."*
+
+**4. Mandar vários vídeos no piloto automático (ir dormir e acordar com tudo pronto):**
+> *"Edita os 8 projetos em `C:\Meus-Projetos-Video` no estilo `consultorio-elegancia`. Pode fazer tudo no automático, sem parar pra aprovação, e salvar os vídeos finais na pasta `prontos` de cada projeto."*
+
+---
+
+# PARTE 4 — O que acontece depois que você manda o pedido (2 Fases)
+
+Para você não ficar esperando tempão à toa e só depois descobrir que queria mudar uma palavra, o processo funciona em **2 passos**:
+
+### Passo 1 — Montagem e Prévia (você assiste antes!)
+O assistente sobe seus vídeos, corta silêncios e erros de fala, gera legendas, recorta o fundo onde precisa, coloca os efeitos e **PARA**.
+
+Ele vai te mandar um link assim no chat:
+`http://192.168.18.18:3010/#project/video-dra-maria-01`
+
+Você clica nesse link, abre no navegador e **assiste na hora** (sem ter perdido tempo esperando o vídeo final renderizar).
+
+### Passo 2 — Ajustes + Aprovação + Vídeo Final
+Assistiu e quer mudar alguma coisa? Só falar no chat:
+
+- **Mudança só nesse vídeo:**
+  > *"Aos 15 segundos troca a foto de fundo por algo de consultório e corrige a palavra 'fôrma' pra 'Forma'."*
+- **Mudança que você quer pra SEMPRE nesse cliente:**
+  > *"Gostei, mas a partir de agora no estilo `canal-do-joao` deixa a legenda sempre um pouco menor e nunca dê zoom nos primeiros 5 segundos."*
+  → O assistente anota essa regra **dentro do estilo `canal-do-joao`** (vira versão 2, versão 3...). Da próxima vez que você editar outro vídeo do João, ele **já nasce do jeito que você gosta** sem você precisar repetir!
+- **Dica:** se você quiser mexer alguma cena direto com o mouse dentro daquele link da prévia, também pode — o assistente respeita e não desmancha o que você travou lá.
+
+Ficou bonito? Só falar no chat:
+> **"Aprovado! Pode renderizar."** (ou *"Aprovado os projetos 1, 2 e 3, pode renderizar todos!"*)
+
+A cozinha finaliza os vídeos, confere sozinha se o áudio ficou bom e se nenhuma legenda ficou cortada na borda, e **baixa o `final.mp4` automaticamente dentro da pasta `prontos\` de cada projeto**.
+
+---
+
+# PARTE 5 — Dúvidas rápidas ("E se...?")
+
+- **Se eu mandar 10 projetos de uma vez, vai travar o computador?**
+  Não! A cozinha tem uma fila inteligente. O que é leve ela faz vários ao mesmo tempo; o que é pesado ela faz um de cada vez na fila; e na hora de gerar o vídeo final ela consegue fazer **2 ao mesmo tempo** sem travar nada.
+- **Ele apaga meus vídeos originais do meu computador?**
+  **Nunca.** Tudo o que está no seu PC continua intacto. Ele só apaga alguma coisa no servidor se você mandar explicitamente e confirmar o nome do projeto.
+- **Posso mandar um vídeo direto por link (Instagram, YouTube, TikTok) sem baixar no meu PC?**
+  Sim! Só colar o link no chat (ou colocar num `.txt` dentro de `referencias\`) e dizer se é **vídeo de referência** ou **vídeo pra usar na edição**. A cozinha baixa direto lá e não suja seu PC.
+- **Deu erro na hora de conectar, o que faço?**
+  Confira se o PC forte está ligado e se os dois estão na mesma internet, e diga ao assistente: *"Roda o teste de conexão pra mim"*.
+
+*(Se algum dia quiser ver a cola dos comandos completos, eles ficam em [README.md](./README.md)).*
