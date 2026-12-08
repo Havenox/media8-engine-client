@@ -1,36 +1,12 @@
 # Instruções para Agentes — `media8-engine-client`
 
-Este workspace é o **cliente leve de produção** conectado ao servidor **`media8-engine`** (`:8780`). Todo processamento pesado (RTX 5070, WhisperX, `bgremover`, `hf-renderer`, RapidOCR CUDA, RustFS S3) roda no servidor; aqui o agente opera exclusivamente via **`python m8.py`**.
-
-## Regras para Economizar Tokens e Tempo
-- **NÃO** leia `m8.py` nem `README.md` durante uso normal; execute direto `python m8.py <comando>`.
-- **NÃO** escreva `curl`, scripts ad-hoc ou loops de polling na mão; `m8.py` já cuida de streaming SHA-256, retries e downloads.
-- Use `python m8.py words <id> --table` (ou JSON compacto) em vez de tentar ler arquivos inteiros de transcrição.
-- Ao receber links externos (YouTube, Reels, TikTok, etc.), use `python m8.py ingest-url "<url>" --intent <inspect|return|rea_analyze|save_inbox|save_reference|save_asset>`; se retornar `AUTH_REQUIRED`/`COOKIE_EXPIRED`/`CHALLENGE_REQUIRED`, pare imediatamente e avise o usuário sem insistir.
-
-## Configuração Inicial e Alteração de Pastas
-- Se `python m8.py config --show` retornar `configured: false` (ou se a pessoa pedir para trocar pastas/URL/brand-kit):
-  1. Use `ask_question` (ou pergunte no chat se não houver modal) solicitando:
-     - **URL do servidor** (`http://localhost:8780` no `Havenox-PC` ou `http://192.168.18.18:8780` na rede local / PC da Shay)
-     - **Pasta de entrada** (onde os vídeos brutos ficam no computador local)
-     - **Pasta de saída** (onde os renders finais aprovados serão salvos)
-     - **Brand Kit padrão** (consultar antes `python m8.py brand-kits`, padrão `consultorio-elegancia`)
-  2. Salve em `.env` com:
-     ```bash
-     python m8.py config --url "<url>" --input-dir "<entrada>" --output-dir "<saida>" --brand-kit "<kit>" --create-dirs
-     ```
-  3. Valide com `python m8.py check`.
-
-## Fluxo Obrigatório de Produção (Skill `editar-video-m8`)
-Siga a skill `.agents/skills/editar-video-m8/SKILL.md`:
-1. Nunca pule a auditoria visual de `contact_sheet.jpg` (`read_file` em `.cache/<id>/contact_sheet.jpg`) antes de escolher B-rolls.
-2. Em `cutout` de falantes em mesa/podcast, preserve sempre microfone e suporte (`--prompts "person,microphone,microphone stand"` — padrão já aplicado pelo `m8.py`).
-3. Ao compilar um projeto após edições manuais no `hf-studio` (`:3010`), mantenha cenas editadas pelo humano com `"locked": true` e **não** use `--overwrite-locked` sem autorização.
-4. Após `render`, inspecione obrigatoriamente `.cache/<id>/portao.png` via `read_file` antes de entregar o vídeo ao usuário.
-
-## Política de Purga & Storage Tiering (CRÍTICO)
-- **Pasta de SAÍDA (`M8_OUTPUT_DIR`):** **JAMAIS** apague arquivos entregues na saída automaticamente.
-- **Pasta de ENTRADA (`M8_INPUT_DIR`):** nunca apague brutos originais do usuário sem aprovação explícita.
-- **Storage Tiering (`WARM` / `COLD` / `PURGE_TOTAL`):**
-  - Nunca execute `python m8.py tier ... --to WARM|COLD` nem `python m8.py purge-total ...` automaticamente após um render.
-  - Somente execute transições de tier ou `purge-total` quando o usuário pedir explicitamente (e, para `purge-total`, confirme antes o `project_id` exato).
+1. Leia `.agents/skills/editar-video-m8/SKILL.md` antes de iniciar qualquer edição ou lote.
+2. **Descoberta centrada em projeto:** a configuração inicial (`.env`) define apenas servidor (`M8_ENGINE_URL`), credencial opcional (`M8_API_KEY`) e a pasta raiz opcional dos projetos (`M8_PROJECTS_ROOT`). Brutos, assets, referências (arquivos ou URLs) e visual (**Brand Kit**) são resolvidos **por projeto**.
+3. **Nunca** envie vídeos brutos pesados por MCP ou prompt: use sempre `python m8.py upload-project <slug> <pasta>` / `upload` (streaming SHA-256) ou `python m8.py ingest-url` quando a mídia vier de link (Instagram, YouTube, TikTok, Drive).
+4. **Fluxo em 2 Macro-Fases (salvo pedido explícito de piloto automático):**
+   - **Macro-Fase 1 (Preparo + Compilação):** corta na onda, transcreve, gera B-rolls/recortes 2.5D, compila no `scene-builder` e entrega o link do Studio (`http://192.168.18.18:3010/#project/<slug>`) para aprovação humana **antes** de renderizar.
+   - **Macro-Fase 2 (Render GPU + QA + Entrega):** só inicia após aprovação no Studio (ou se o usuário pedir modo automático no prompt inicial). Salva `final.mp4` em `<projeto>/prontos/` (ou `M8_EXPORTS_ROOT`).
+5. **Brand Kit vivo & Feedback Ledger:** mudanças visuais pedidas pelo usuário devem ser registradas em `python m8.py feedback <slug> ...`. Ajustes pontuais ficam no projeto; regras permanentes evoluem o Brand Kit via `feedback --scope brand_kit --promote-kit <kit>` ou `brand-kit-evolve`.
+6. **Lotes multi-projeto (10+ projetos):** dispare etapas pesadas (`transcribe`, `cutout`, `rea-analyze`, `render`, `qa`, `wave-cut`, `slice-broll`) com `--async --batch <lote>` e aguarde com `python m8.py batch-wait <lote>`. Nunca rode downloads/renders pesados síncronos concorrendo sem o scheduler do servidor.
+7. **Preservar `"locked": true`:** jamais passe `--overwrite-locked` em recompilações se houver cenas ajustadas manualmente no Studio, a menos que o usuário autorize explicitamente.
+8. **Nunca** execute `purge-total` sem confirmação explícita do usuário repetindo o slug exato do projeto.

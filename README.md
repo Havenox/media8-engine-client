@@ -1,64 +1,67 @@
 # `media8-engine-client`
 
-Cliente leve (**zero dependências externas**, Python 3.10+ + `curl`) para produzir vídeos no padrão **Media8 Studio** usando o servidor **`media8-engine`** (`:8780` + RTX 5070) tanto localmente no **`Havenox-PC`** (`http://localhost:8780`) quanto em qualquer computador da rede local como o **PC da Shay** (`http://192.168.18.18:8780`).
+Cliente CLI leve (**zero dependências externas**, Python 3.10+) e Skill de agente para controlar o servidor [`media8-engine`](http://192.168.18.18:8780/docs) via LAN — preparado para **1 vídeo ou lotes com 10+ projetos simultâneos**, prévia interativa no **HyperFrames Studio (`:3010`)** antes de renderizar e **Brand Kits vivos**.
 
 ---
 
-## Como Instalar (Prompt de Inicialização em 1 Passo)
-
-1. Clone este repositório no computador de destino e abra a pasta como projeto no Antigravity (ou Cursor / Claude Code / Codex):
-   ```bash
-   git clone git@github.com:Havenox/media8-engine-client.git
-   ```
-2. No **primeiro chat** dentro deste projeto, copie e envie exatamente o prompt abaixo:
-
-```text
-Prepare este computador para usar o media8-engine-client seguindo estes passos:
-
-1. Verifique se Python 3 (python ou python3) e curl (curl.exe no Windows ou curl no macOS/Linux) estão disponíveis no PATH. Se o Python 3 não estiver instalado, proponha a instalação após minha confirmação.
-2. Confira se `python m8.py --help` executa normalmente.
-3. Pergunte via `ask_question` (ou no chat caso não haja modal) informando:
-   - Se este computador é o próprio servidor Havenox-PC (`http://localhost:8780`) ou um PC na rede local (`http://192.168.18.18:8780`)
-   - O caminho completo da **pasta de entrada** (onde vou colocar vídeos brutos / referências)
-   - O caminho completo da **pasta de saída** (onde os vídeos finais aprovados serão salvos)
-4. Salve a configuração em `.env` com:
-   `python m8.py config --url "<url>" --input-dir "<pasta_entrada>" --output-dir "<pasta_saida>" --create-dirs`
-5. Rode `python m8.py check` e `python m8.py brand-kits` para validar conexão com a GPU RTX 5070, todos os 5 satélites e os Brand Kits disponíveis.
-6. Confirme que está tudo pronto e me lembre que nos próximos chats basta eu pedir para editar um vídeo informando o tema, referência ou arquivos na pasta de entrada.
-```
-
----
-
-## Comandos Principais (`m8.py`)
+## 1. Instalação Rápida (PC Cliente)
 
 ```bash
-# Configuração & Saúde
-python m8.py config --show
+git clone git@github.com:Havenox/media8-engine-client.git
+cd media8-engine-client
+
+# Aponte para o servidor e (opcional) para a pasta que guarda suas pastas de projetos
+python m8.py config --url http://192.168.18.18:8780 --projects-root ~/M8-Projetos --create-dirs
 python m8.py check
-python m8.py brand-kits
-python m8.py sfx-types
-
-# Projeto & Ingestão Streaming (SHA-256)
-python m8.py init meu-corte
-python m8.py upload meu-corte                          # envia M8_INPUT_DIR -> inbox/
-python m8.py upload meu-corte ref.mp4 --target references
-python m8.py files meu-corte
-
-# Corte na Onda, Transcrição & Curadoria Visual
-python m8.py noise-check meu-corte
-python m8.py wave-cut meu-corte --edl edl_manual.json
-python m8.py transcribe meu-corte
-python m8.py words meu-corte --table
-python m8.py contact-sheet meu-corte                   # baixa .cache/meu-corte/contact_sheet.jpg
-python m8.py slice-broll meu-corte --source inbox/broll.mp4 --start 10 --duration 6.5 --out cena1.mp4
-python m8.py cutout meu-corte --start 0 --duration 5.5 --out hook_fg.webm
-
-# Compilação, Studio & Render + QA OCR GPU
-python m8.py compile meu-corte --spec project.spec.json
-python m8.py render meu-corte --quality delivery       # baixa portao.png + final.mp4 aprovado
-
-# Storage Tiering Explícito (RustFS S3)
-python m8.py storage meu-corte
-python m8.py tier meu-corte --to WARM
-python m8.py tier meu-corte --to COLD
 ```
+
+> Não existe mais uma pasta única global para todos os brutos nem Brand Kit fixo obrigatório na instalação. Cada projeto tem sua própria pasta e identidade visual.
+
+---
+
+## 2. Estrutura Recomendada de Pasta por Projeto
+
+```text
+M8-Projetos/
+├── cliente-x-corte-1/
+│   ├── brutos/         # vídeos/áudios principais da gravação (ou direto na raiz do projeto)
+│   ├── assets/         # logos, overlays, imagens, b-rolls próprios
+│   ├── referencias/    # vídeos/prints de referência OU .txt com links (Instagram/YouTube/TikTok)
+│   └── prontos/        # onde o final.mp4 aprovado é entregue automaticamente
+└── podcast-ep12-corte-3/
+    └── ...
+```
+
+Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar URLs diretamente no prompt para o agente baixar no servidor (`m8.py ingest-url`).
+
+---
+
+## 3. Fluxo em 2 Macro-Fases (+ Lotes e Brand Kits Vivos)
+
+1. **Macro-Fase 1 — Preparo + Prévia no Studio (para antes de renderizar):**
+   - Sobe brutos/assets (`scan` + `upload-project`), aplica estilo/Brand Kit escolhido ou criado via `rea-analyze`, corta na onda, transcreve, gera B-rolls/recortes e compila as cenas.
+   - Entrega o link **`http://192.168.18.18:3010/#project/<slug>`** para você assistir na hora, pedir ajustes ou editar cenas manualmente (marcando `"locked": true`).
+2. **Feedback & Brand Kit Vivo:**
+   - Ajustes pontuais viram registro no livro do projeto (`m8.py feedback`) e recompilam em segundos.
+   - Preferências recorrentes ("a partir de agora quero legenda menor e sem zoom no gancho") promovem nova versão do Brand Kit (`m8.py brand-kit-evolve` / `feedback --scope brand_kit --promote-kit ...`), mantendo histórico versionado (`v1 → v2 → ...`).
+3. **Macro-Fase 2 — Render GPU + QA Gate + Entrega:**
+   - Após seu "pode renderizar" (ou imediatamente se você pedir *"faz tudo no automático sem parar"* no prompt inicial), o `ResourceScheduler` do servidor organiza a fila de IA e renderiza em lote sem estourar VRAM/RAM, valida via OCR GPU (`portao.png`) e entrega `final.mp4` em `<projeto>/prontos/`.
+
+---
+
+## 4. Principais Comandos CLI (`python m8.py`)
+
+| Comando | Função |
+|---|---|
+| `config --url ... --projects-root ...` | Configura servidor, raiz de projetos e saída opcional (`--exports-root`). |
+| `check` | Testa saúde do servidor, GPU, satélites e resumo do `ResourceScheduler`. |
+| `scan [pasta]` | Descobre projetos, brutos, assets, arquivos/links de referência e `prontos/`. |
+| `upload-project <slug> <pasta>` | Inicializa projeto e envia `brutos/`, `assets/` e `referencias/` via streaming SHA-256. |
+| `ingest-url <url> --intent ...` | Baixa vídeo da internet direto no servidor sem deixar lixo no downloader. |
+| `brand-kits [kit_id]` · `brand-kit-save` · `brand-kit-evolve` | Lista, cria e evolui Brand Kits vivos com versionamento e changelog. |
+| `feedback <slug>` | Registra/lista ajustes do projeto e promove regras para um Brand Kit. |
+| `wave-cut` · `transcribe` · `slice-broll` · `cutout` · `rea-analyze` | Suportam `--async --batch <id>` para fila inteligente em lote. |
+| `compile <slug> --spec spec.json` | Compila projeto para HyperFrames preservando cenas `"locked": true`. |
+| `render <slug>` · `qa <slug>` | Suportam `--async --batch <id>` e `--out-dir`; baixa `final.mp4` para `<projeto>/prontos/`. |
+| `scheduler` · `jobs` · `job <id>` · `batch-wait <id>` | Monitora fila GPU/RAM, status de jobs e aguarda lotes multi-projeto. |
+| `storage` · `tier` · `hydrate-check` · `purge-total` | Ciclo de vida `HOT` (SSD) / `WARM` / `COLD` (S3) / remoção explícita. |

@@ -9,9 +9,11 @@ import http.client
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,8 +24,11 @@ REPO_ROOT = Path(__file__).resolve().parent
 ENV_FILE = REPO_ROOT / ".env"
 CACHE_DIR = REPO_ROOT / ".cache"
 DEFAULT_URL = "http://192.168.18.18:8780"
-DEFAULT_BRAND_KIT = "consultorio-elegancia"
+DEFAULT_BRAND_KIT = ""
 CHUNK_SIZE = 1 << 20  # 1 MiB
+_MEDIA_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wav", ".mp3", ".m4a", ".aac", ".flac"}
+_LINK_EXT = {".txt", ".url", ".md"}
+_URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
 def _read_env_dict() -> dict[str, str]:
@@ -49,10 +54,14 @@ def _write_env_dict(data: dict[str, str]) -> None:
     lines = [
         f"M8_ENGINE_URL={data.get('M8_ENGINE_URL') or DEFAULT_URL}",
         f"M8_API_KEY={data.get('M8_API_KEY', '')}",
-        f"M8_INPUT_DIR={data.get('M8_INPUT_DIR', '')}",
-        f"M8_OUTPUT_DIR={data.get('M8_OUTPUT_DIR', '')}",
-        f"M8_DEFAULT_BRAND_KIT={data.get('M8_DEFAULT_BRAND_KIT') or DEFAULT_BRAND_KIT}",
+        f"M8_PROJECTS_ROOT={data.get('M8_PROJECTS_ROOT', '')}",
+        f"M8_EXPORTS_ROOT={data.get('M8_EXPORTS_ROOT', '')}",
+        f"M8_DEFAULT_BRAND_KIT={data.get('M8_DEFAULT_BRAND_KIT', '')}",
     ]
+    if data.get("M8_INPUT_DIR"):
+        lines.append(f"M8_INPUT_DIR={data['M8_INPUT_DIR']}")
+    if data.get("M8_OUTPUT_DIR"):
+        lines.append(f"M8_OUTPUT_DIR={data['M8_OUTPUT_DIR']}")
     ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -64,18 +73,55 @@ def _api_key() -> str:
     return (os.environ.get("M8_API_KEY") or "").strip()
 
 
-def _input_dir() -> Path | None:
-    raw = (os.environ.get("M8_INPUT_DIR") or "").strip()
+def _projects_root() -> Path | None:
+    raw = (os.environ.get("M8_PROJECTS_ROOT") or os.environ.get("M8_INPUT_DIR") or "").strip()
     return Path(raw).expanduser().resolve() if raw else None
+
+
+def _exports_root() -> Path | None:
+    raw = (os.environ.get("M8_EXPORTS_ROOT") or os.environ.get("M8_OUTPUT_DIR") or "").strip()
+    return Path(raw).expanduser().resolve() if raw else None
+
+
+def _input_dir() -> Path | None:
+    return _projects_root()
 
 
 def _output_dir() -> Path | None:
-    raw = (os.environ.get("M8_OUTPUT_DIR") or "").strip()
-    return Path(raw).expanduser().resolve() if raw else None
+    return _exports_root()
 
 
 def _default_brand_kit() -> str:
     return (os.environ.get("M8_DEFAULT_BRAND_KIT") or DEFAULT_BRAND_KIT).strip()
+
+
+def _async_query(args: argparse.Namespace) -> str:
+    params: dict[str, str] = {}
+    batch = (getattr(args, "batch", None) or "").strip()
+    if getattr(args, "async_job", False) or batch:
+        params["async_job"] = "true"
+    if batch:
+        params["batch_id"] = batch
+    return f"?{urllib.parse.urlencode(params)}" if params else ""
+
+
+def _parse_json_arg(raw: str | None) -> Any:
+    if raw is None or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.startswith("@"):
+        return json.loads(Path(text[1:]).expanduser().read_text(encoding="utf-8"))
+    if not text.startswith(("{", "[")):
+        cand = Path(text).expanduser()
+        if cand.is_file():
+            return json.loads(cand.read_text(encoding="utf-8"))
+    return json.loads(text)
+
+
+def _slugify(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]+", "-", name.lower())
+    slug = re.sub(r"-{2,}", "-", slug).strip("-.")
+    return slug or "projeto"
 
 
 def _curl_bin() -> str | None:
@@ -213,38 +259,52 @@ def cmd_config(args: argparse.Namespace) -> int:
     if args.brand_kit is not None:
         data["M8_DEFAULT_BRAND_KIT"] = args.brand_kit.strip()
         changed = True
-    elif not data.get("M8_DEFAULT_BRAND_KIT"):
-        data["M8_DEFAULT_BRAND_KIT"] = DEFAULT_BRAND_KIT
 
-    if args.input_dir is not None:
-        p_in = Path(args.input_dir).expanduser().resolve()
+    proj_arg = getattr(args, "projects_root", None)
+    if proj_arg is None:
+        proj_arg = args.input_dir
+    if proj_arg is not None:
+        p_proj = Path(proj_arg).expanduser().resolve()
         if args.create_dirs:
-            p_in.mkdir(parents=True, exist_ok=True)
-        elif not p_in.is_dir():
-            raise FileNotFoundError(f"Pasta de entrada não existe: {p_in}")
-        data["M8_INPUT_DIR"] = str(p_in)
+            p_proj.mkdir(parents=True, exist_ok=True)
+        elif not p_proj.is_dir():
+            raise FileNotFoundError(f"Pasta raiz de projetos não existe: {p_proj}")
+        data["M8_PROJECTS_ROOT"] = str(p_proj)
+        if args.input_dir is not None:
+            data["M8_INPUT_DIR"] = str(p_proj)
         changed = True
 
-    if args.output_dir is not None:
-        p_out = Path(args.output_dir).expanduser().resolve()
-        if args.create_dirs:
-            p_out.mkdir(parents=True, exist_ok=True)
-        elif not p_out.is_dir():
-            raise FileNotFoundError(f"Pasta de saída não existe: {p_out}")
-        data["M8_OUTPUT_DIR"] = str(p_out)
+    exp_arg = getattr(args, "exports_root", None)
+    if exp_arg is None:
+        exp_arg = args.output_dir
+    if exp_arg is not None:
+        if exp_arg.strip() == "":
+            data["M8_EXPORTS_ROOT"] = ""
+            data.pop("M8_OUTPUT_DIR", None)
+        else:
+            p_exp = Path(exp_arg).expanduser().resolve()
+            if args.create_dirs:
+                p_exp.mkdir(parents=True, exist_ok=True)
+            elif not p_exp.is_dir():
+                raise FileNotFoundError(f"Pasta de saída não existe: {p_exp}")
+            data["M8_EXPORTS_ROOT"] = str(p_exp)
+            if args.output_dir is not None:
+                data["M8_OUTPUT_DIR"] = str(p_exp)
         changed = True
 
     if changed:
         _write_env_dict(data)
 
+    projects_root = data.get("M8_PROJECTS_ROOT") or data.get("M8_INPUT_DIR", "")
+    exports_root = data.get("M8_EXPORTS_ROOT") or data.get("M8_OUTPUT_DIR", "")
     _emit(
         {
             "env_file": str(ENV_FILE),
             "M8_ENGINE_URL": data.get("M8_ENGINE_URL") or DEFAULT_URL,
-            "M8_INPUT_DIR": data.get("M8_INPUT_DIR", ""),
-            "M8_OUTPUT_DIR": data.get("M8_OUTPUT_DIR", ""),
-            "M8_DEFAULT_BRAND_KIT": data.get("M8_DEFAULT_BRAND_KIT") or DEFAULT_BRAND_KIT,
-            "configured": bool(data.get("M8_INPUT_DIR") and data.get("M8_OUTPUT_DIR")),
+            "M8_PROJECTS_ROOT": projects_root,
+            "M8_EXPORTS_ROOT": exports_root,
+            "M8_DEFAULT_BRAND_KIT": data.get("M8_DEFAULT_BRAND_KIT", ""),
+            "configured": bool(projects_root),
         }
     )
     return 0
@@ -253,8 +313,12 @@ def cmd_config(args: argparse.Namespace) -> int:
 def cmd_check(_args: argparse.Namespace) -> int:
     health = _http_json("GET", "/health", timeout=15)
     sats = _http_json("GET", "/v1/satellites", timeout=15)
-    in_dir = _input_dir()
-    out_dir = _output_dir()
+    try:
+        sched = _http_json("GET", "/v1/scheduler", timeout=10)
+    except Exception:
+        sched = {}
+    proj_root = _projects_root()
+    exp_root = _exports_root()
     all_sats_ok = all(bool(v.get("reachable")) for v in sats.values()) if isinstance(sats, dict) else False
     _emit(
         {
@@ -267,14 +331,147 @@ def cmd_check(_args: argparse.Namespace) -> int:
             "storage_backend": health.get("storage_backend"),
             "satellites_ok": all_sats_ok,
             "satellites": {k: bool(v.get("reachable")) for k, v in sats.items()} if isinstance(sats, dict) else {},
-            "input_dir": str(in_dir) if in_dir else "",
-            "input_dir_exists": bool(in_dir and in_dir.is_dir()),
-            "output_dir": str(out_dir) if out_dir else "",
-            "output_dir_exists": bool(out_dir and out_dir.is_dir()),
+            "scheduler": sched,
+            "projects_root": str(proj_root) if proj_root else "",
+            "projects_root_exists": bool(proj_root and proj_root.is_dir()),
+            "exports_root": str(exp_root) if exp_root else "",
+            "exports_root_exists": bool(exp_root and exp_root.is_dir()),
             "default_brand_kit": _default_brand_kit(),
         }
     )
     return 0 if health.get("status") == "ok" else 1
+
+
+def _find_subdir(proj_dir: Path, candidates: tuple[str, ...]) -> Path | None:
+    by_lower = {p.name.lower(): p for p in proj_dir.iterdir() if p.is_dir() and not p.name.startswith(".")}
+    for c in candidates:
+        if c in by_lower:
+            return by_lower[c]
+    return None
+
+
+def _extract_links_from_file(path: Path) -> list[str]:
+    if path.suffix.lower() not in _LINK_EXT:
+        return []
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return []
+    return list(dict.fromkeys(_URL_RE.findall(content)))
+
+
+def _inspect_project_dir(proj_dir: Path) -> dict[str, Any]:
+    brutos_dir = _find_subdir(proj_dir, ("brutos", "raw", "inbox"))
+    assets_dir = _find_subdir(proj_dir, ("assets", "brolls", "overlays", "images"))
+    refs_dir = _find_subdir(proj_dir, ("referencias", "references", "refs"))
+    prontos_dir = _find_subdir(proj_dir, ("prontos", "exports", "renders"))
+
+    brutos = sorted(str(f.relative_to(proj_dir).as_posix()) for f in brutos_dir.rglob("*") if f.is_file() and not f.name.startswith(".")) if brutos_dir else []
+    loose_media = sorted(
+        f.name for f in proj_dir.iterdir() if f.is_file() and f.suffix.lower() in _MEDIA_EXT and not f.name.startswith(".")
+    )
+    brutos.extend(loose_media)
+    assets = sorted(str(f.relative_to(proj_dir).as_posix()) for f in assets_dir.rglob("*") if f.is_file() and not f.name.startswith(".")) if assets_dir else []
+    ref_files: list[str] = []
+    ref_urls: list[str] = []
+    if refs_dir:
+        for f in sorted(refs_dir.rglob("*")):
+            if not f.is_file() or f.name.startswith("."):
+                continue
+            urls = _extract_links_from_file(f)
+            if urls:
+                ref_urls.extend(urls)
+            if f.suffix.lower() != ".url":
+                ref_files.append(str(f.relative_to(proj_dir).as_posix()))
+
+    return {
+        "name": proj_dir.name,
+        "slug": _slugify(proj_dir.name),
+        "local_path": str(proj_dir),
+        "brutos_count": len(brutos),
+        "brutos": brutos,
+        "assets_count": len(assets),
+        "assets": assets,
+        "reference_files": ref_files,
+        "reference_urls": list(dict.fromkeys(ref_urls)),
+        "prontos_dir": str(prontos_dir or (proj_dir / "prontos")),
+        "has_brief": any((proj_dir / fn).is_file() for fn in ("brief.txt", "brief.md", "projeto.json")),
+    }
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    target = Path(args.path).expanduser().resolve() if args.path else _projects_root()
+    if target is None:
+        raise RuntimeError("Informe um caminho ou configure M8_PROJECTS_ROOT com 'm8.py config --projects-root ...'.")
+    if not target.is_dir():
+        raise FileNotFoundError(f"Pasta não encontrada: {target}")
+
+    looks_like_single = (
+        args.single
+        or _find_subdir(target, ("brutos", "raw", "inbox", "assets", "referencias", "references")) is not None
+        or any(f.is_file() and f.suffix.lower() in _MEDIA_EXT for f in target.iterdir())
+    )
+    if looks_like_single:
+        projects = [_inspect_project_dir(target)]
+    else:
+        projects = [
+            _inspect_project_dir(d)
+            for d in sorted(target.iterdir())
+            if d.is_dir() and not d.name.startswith(".")
+        ]
+    _emit({"root": str(target), "count": len(projects), "projects": projects})
+    return 0
+
+
+def cmd_upload_project(args: argparse.Namespace) -> int:
+    proj_dir = Path(args.local_dir).expanduser().resolve()
+    if not proj_dir.is_dir():
+        raise FileNotFoundError(f"Pasta do projeto não encontrada: {proj_dir}")
+
+    _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/init")
+    uploaded: list[dict[str, Any]] = []
+    ref_urls: list[str] = []
+
+    def _upload_tree(base_dir: Path, target_name: str, skip_links: bool = False) -> None:
+        for f in sorted(base_dir.rglob("*")):
+            if not f.is_file() or f.name.startswith("."):
+                continue
+            urls = _extract_links_from_file(f) if skip_links else []
+            if urls:
+                ref_urls.extend(urls)
+                if f.suffix.lower() == ".url":
+                    continue
+            rel_parent = f.relative_to(base_dir).parent.as_posix()
+            sub = "" if rel_parent == "." else rel_parent
+            uploaded.append(
+                _stream_upload_raw(args.project_id, f, target=target_name, subdir=sub, overwrite=args.overwrite)
+            )
+
+    brutos_dir = _find_subdir(proj_dir, ("brutos", "raw", "inbox"))
+    if brutos_dir:
+        _upload_tree(brutos_dir, "inbox")
+    for f in sorted(proj_dir.iterdir()):
+        if f.is_file() and f.suffix.lower() in _MEDIA_EXT and not f.name.startswith("."):
+            uploaded.append(_stream_upload_raw(args.project_id, f, target="inbox", subdir="", overwrite=args.overwrite))
+
+    assets_dir = _find_subdir(proj_dir, ("assets", "brolls", "overlays", "images"))
+    if assets_dir:
+        _upload_tree(assets_dir, "hf_assets")
+
+    refs_dir = _find_subdir(proj_dir, ("referencias", "references", "refs"))
+    if refs_dir:
+        _upload_tree(refs_dir, "references", skip_links=True)
+
+    _emit(
+        {
+            "project_id": args.project_id,
+            "local_dir": str(proj_dir),
+            "uploaded_count": len(uploaded),
+            "reference_urls": list(dict.fromkeys(ref_urls)),
+            "files": uploaded,
+        }
+    )
+    return 0
 
 
 def cmd_projects(_args: argparse.Namespace) -> int:
@@ -323,15 +520,26 @@ def cmd_files(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_render_dest(args: argparse.Namespace, filename: str) -> Path | None:
+    if getattr(args, "out_dir", None):
+        return Path(args.out_dir).expanduser().resolve() / filename
+    exp = _exports_root()
+    if exp is not None:
+        return exp / args.project_id / filename
+    proj_root = _projects_root()
+    if proj_root is not None:
+        return proj_root / args.project_id / "prontos" / filename
+    return None
+
+
 def cmd_download(args: argparse.Namespace) -> int:
     remote_path = args.remote_path or "renders/final.mp4"
     if args.out:
         dest = Path(args.out).expanduser().resolve()
     else:
-        out_dir = _output_dir()
-        if out_dir is None:
-            raise RuntimeError("Informe --out ou configure M8_OUTPUT_DIR com 'm8.py config'.")
-        dest = out_dir / args.project_id / Path(remote_path).name
+        dest = _resolve_render_dest(args, Path(remote_path).name)
+        if dest is None:
+            raise RuntimeError("Informe --out, --out-dir ou configure M8_PROJECTS_ROOT/M8_EXPORTS_ROOT.")
     saved = _download_file(args.project_id, remote_path, dest)
     _emit({"project_id": args.project_id, "remote_path": remote_path, "local_path": str(saved), "size_bytes": saved.stat().st_size})
     return 0
@@ -348,7 +556,7 @@ def cmd_wave_cut(args: argparse.Namespace) -> int:
     body: dict[str, Any] = {"edl_manual": edl, "grade": args.grade, "crf": args.crf, "fps": args.fps}
     if args.limiar is not None:
         body["limiar"] = args.limiar
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/wave-cut", body))
+    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/wave-cut{_async_query(args)}", body))
     return 0
 
 
@@ -360,7 +568,10 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         "align": True,
         "align_wave": not args.no_wave_align,
     }
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/transcribe", body)
+    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/transcribe{_async_query(args)}", body)
+    if res.get("job_id"):
+        _emit(res)
+        return 0
     _emit(
         {
             "project_id": args.project_id,
@@ -414,7 +625,7 @@ def cmd_rea_analyze(args: argparse.Namespace) -> int:
     _emit(
         _http_json(
             "POST",
-            "/v1/rea/analyze",
+            f"/v1/rea/analyze{_async_query(args)}",
             {"project_id": args.project_id, "rel_path": args.ref, "lang": args.lang},
         )
     )
@@ -440,7 +651,7 @@ def cmd_slice_broll(args: argparse.Namespace) -> int:
         "width": args.width,
         "fps": args.fps,
     }
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/assets/slice-broll", body))
+    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/assets/slice-broll{_async_query(args)}", body))
     return 0
 
 
@@ -475,7 +686,7 @@ def cmd_cutout(args: argparse.Namespace) -> int:
         "morph_close_px": args.morph_close,
         "fill_holes_max_area": args.fill_holes,
     }
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/cutout", body))
+    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/cutout{_async_query(args)}", body))
     return 0
 
 
@@ -487,6 +698,125 @@ def cmd_brand_kits(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_brand_kit_save(args: argparse.Namespace) -> int:
+    spec = _parse_json_arg(args.from_json) or {}
+    if not isinstance(spec, dict):
+        raise ValueError("--from-json deve ser um objeto JSON.")
+    body: dict[str, Any] = dict(spec)
+    body["id"] = args.kit_id
+    body["name"] = args.display_name or body.get("name") or args.kit_id
+    if args.base_kit is not None:
+        body["inherits"] = args.base_kit
+    if args.description is not None:
+        body["reason"] = args.description
+    if args.colors_json is not None:
+        body["colors"] = _parse_json_arg(args.colors_json)
+    if args.typography_json is not None:
+        body["fonts"] = _parse_json_arg(args.typography_json)
+    rules = dict(body.get("rules") or {})
+    if args.rules_json is not None:
+        rules.update(_parse_json_arg(args.rules_json) or {})
+    if args.caption_json is not None:
+        rules["caption"] = _parse_json_arg(args.caption_json)
+    if rules:
+        body["rules"] = rules
+    body["overwrite"] = args.overwrite
+    _emit(_http_json("POST", "/v1/library/brand-kits", body))
+    return 0
+
+
+def cmd_brand_kit_evolve(args: argparse.Namespace) -> int:
+    raw_patch = _parse_json_arg(args.patch_json)
+    if not isinstance(raw_patch, dict) or not raw_patch:
+        raise ValueError("--patch-json deve ser um objeto JSON não vazio.")
+    body: dict[str, Any] = {
+        "reason": args.reason,
+        "source_project": args.source_project,
+    }
+    colors = dict(raw_patch.get("colors") or {})
+    fonts = dict(raw_patch.get("fonts") or {})
+    rules = dict(raw_patch.get("rules") or {})
+    known_top = {
+        "name",
+        "colors",
+        "fonts",
+        "rules",
+        "grade_preset",
+        "third_party_voice",
+        "add_editorial_directives",
+        "add_avoid_rules",
+        "add_reference_sources",
+        "allow_base_edit",
+    }
+    for k, v in raw_patch.items():
+        if k in ("colors", "fonts", "rules"):
+            continue
+        if k in known_top:
+            body[k] = v
+        else:
+            rules[k] = v
+    if colors:
+        body["colors"] = colors
+    if fonts:
+        body["fonts"] = fonts
+    if rules:
+        body["rules"] = rules
+    _emit(_http_json("PATCH", f"/v1/library/brand-kits/{urllib.parse.quote(args.kit_id)}", body))
+    return 0
+
+
+def cmd_feedback(args: argparse.Namespace) -> int:
+    pid = urllib.parse.quote(args.project_id)
+    if args.comment:
+        body: dict[str, Any] = {
+            "note": args.comment,
+            "scope": args.scope,
+            "promote_to_brand_kit": args.promote_kit,
+            "apply_override": True,
+        }
+        if args.rule_patch_json is not None:
+            body["rule_patch"] = _parse_json_arg(args.rule_patch_json)
+        _emit(_http_json("POST", f"/v1/projects/{pid}/feedback", body))
+    else:
+        _emit(_http_json("GET", f"/v1/projects/{pid}/feedback"))
+    return 0
+
+
+def cmd_scheduler(_args: argparse.Namespace) -> int:
+    _emit(_http_json("GET", "/v1/scheduler"))
+    return 0
+
+
+def cmd_job(args: argparse.Namespace) -> int:
+    _emit(_http_json("GET", f"/v1/jobs/{urllib.parse.quote(args.job_id)}"))
+    return 0
+
+
+def cmd_jobs(args: argparse.Namespace) -> int:
+    params: dict[str, Any] = {"limit": args.limit}
+    if args.status:
+        params["status"] = args.status
+    if args.batch_id:
+        params["batch_id"] = args.batch_id
+    if args.project_id:
+        params["project_id"] = args.project_id
+    _emit(_http_json("GET", f"/v1/jobs?{urllib.parse.urlencode(params)}"))
+    return 0
+
+
+def cmd_batch_wait(args: argparse.Namespace) -> int:
+    deadline = time.monotonic() + args.timeout
+    bid = urllib.parse.quote(args.batch_id)
+    while True:
+        res = _http_json("GET", f"/v1/batches/{bid}", timeout=30)
+        if res.get("done"):
+            _emit(res)
+            return 0 if int(res.get("failed", 0)) == 0 else 1
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Timeout ({args.timeout}s) aguardando lote {args.batch_id!r}.")
+        time.sleep(max(0.5, args.interval))
+
+
 def cmd_sfx_types(_args: argparse.Namespace) -> int:
     _emit(_http_json("GET", "/v1/library/sfx"))
     return 0
@@ -494,7 +824,7 @@ def cmd_sfx_types(_args: argparse.Namespace) -> int:
 
 def cmd_compile(args: argparse.Namespace) -> int:
     spec = json.loads(Path(args.spec).expanduser().read_text(encoding="utf-8"))
-    if not spec.get("brand_kit"):
+    if not spec.get("brand_kit") and _default_brand_kit():
         spec["brand_kit"] = _default_brand_kit()
     body = {"spec": spec, "force_unlocked_only": not args.overwrite_locked}
     _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/scene-compile", body))
@@ -510,7 +840,10 @@ def cmd_render(args: argparse.Namespace) -> int:
         "soundtrack_path": args.soundtrack,
         "run_qa": not args.no_qa,
     }
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render", body)
+    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render{_async_query(args)}", body)
+    if res.get("job_id"):
+        _emit(res)
+        return 0
     qa = res.get("qa") or {}
     if not args.no_download:
         if not args.no_qa and qa.get("folha"):
@@ -518,18 +851,20 @@ def cmd_render(args: argparse.Namespace) -> int:
             _download_file(args.project_id, "renders/portao.png", portao_local)
             res["portao_local"] = str(portao_local)
         if args.no_qa or qa.get("passou"):
-            out_dir = _output_dir()
-            if out_dir is not None:
-                final_local = out_dir / args.project_id / args.output_name
-                _download_file(args.project_id, f"renders/{args.output_name}", final_local)
-                res["final_local"] = str(final_local)
+            dest = _resolve_render_dest(args, args.output_name)
+            if dest is not None:
+                _download_file(args.project_id, f"renders/{args.output_name}", dest)
+                res["final_local"] = str(dest)
     _emit(res)
     return 0
 
 
 def cmd_qa(args: argparse.Namespace) -> int:
     body = {"video_rel": args.video, "fps": args.fps, "ajustar_volume": not args.no_volume_adjust}
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/qa", body)
+    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/qa{_async_query(args)}", body)
+    if res.get("job_id"):
+        _emit(res)
+        return 0
     if not args.no_download and res.get("folha"):
         portao_local = CACHE_DIR / args.project_id / "portao.png"
         _download_file(args.project_id, "renders/portao.png", portao_local)
@@ -575,8 +910,10 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
         body["max_height"] = args.max_height
 
     if args.intent != "return":
-        _emit(_http_json("POST", "/v1/ingest-url", body, timeout=1800))
+        _emit(_http_json("POST", f"/v1/ingest-url{_async_query(args)}", body, timeout=1800))
         return 0
+    if _async_query(args):
+        raise ValueError("--async/--batch não é compatível com --intent return.")
 
     if args.out:
         dest = Path(args.out).expanduser().resolve()
@@ -634,6 +971,11 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
         raise
 
 
+def _add_async_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--async", dest="async_job", action="store_true", help="Enfileira na GPU/RAM sem bloquear HTTP.")
+    p.add_argument("--batch", help="Agrupa o job assíncrono em um batch_id monitorável via batch-wait.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="m8.py", description="Cliente CLI leve para media8-engine.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -642,6 +984,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--show", action="store_true")
     c.add_argument("--url")
     c.add_argument("--api-key")
+    c.add_argument("--projects-root")
+    c.add_argument("--exports-root")
     c.add_argument("--input-dir")
     c.add_argument("--output-dir")
     c.add_argument("--brand-kit")
@@ -650,6 +994,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ck = sub.add_parser("check")
     ck.set_defaults(func=cmd_check)
+
+    sc = sub.add_parser("scan")
+    sc.add_argument("path", nargs="?")
+    sc.add_argument("--single", action="store_true")
+    sc.set_defaults(func=cmd_scan)
 
     pr = sub.add_parser("projects")
     pr.set_defaults(func=cmd_projects)
@@ -666,6 +1015,12 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--overwrite", action="store_true")
     up.set_defaults(func=cmd_upload)
 
+    upp = sub.add_parser("upload-project")
+    upp.add_argument("project_id")
+    upp.add_argument("local_dir")
+    upp.add_argument("--overwrite", action="store_true")
+    upp.set_defaults(func=cmd_upload_project)
+
     fl = sub.add_parser("files")
     fl.add_argument("project_id")
     fl.add_argument("--scope", default="all", choices=["all", "inbox", "derived", "recipe", "hf", "renders"])
@@ -675,6 +1030,7 @@ def build_parser() -> argparse.ArgumentParser:
     dl.add_argument("project_id")
     dl.add_argument("remote_path", nargs="?")
     dl.add_argument("--out")
+    dl.add_argument("--out-dir")
     dl.set_defaults(func=cmd_download)
 
     nc = sub.add_parser("noise-check")
@@ -689,6 +1045,7 @@ def build_parser() -> argparse.ArgumentParser:
     wc.add_argument("--limiar", type=float)
     wc.add_argument("--crf", type=int, default=18)
     wc.add_argument("--fps", type=int, default=30)
+    _add_async_flags(wc)
     wc.set_defaults(func=cmd_wave_cut)
 
     tr = sub.add_parser("transcribe")
@@ -697,6 +1054,7 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--language", default="pt")
     tr.add_argument("--diarize", action="store_true")
     tr.add_argument("--no-wave-align", action="store_true")
+    _add_async_flags(tr)
     tr.set_defaults(func=cmd_transcribe)
 
     wt = sub.add_parser("word-timing")
@@ -717,6 +1075,7 @@ def build_parser() -> argparse.ArgumentParser:
     ra.add_argument("project_id")
     ra.add_argument("--ref", required=True)
     ra.add_argument("--lang", default="en", choices=["en", "zh"])
+    _add_async_flags(ra)
     ra.set_defaults(func=cmd_rea_analyze)
 
     cs = sub.add_parser("contact-sheet")
@@ -732,6 +1091,7 @@ def build_parser() -> argparse.ArgumentParser:
     sb.add_argument("--out", required=True)
     sb.add_argument("--width", type=int, default=1080)
     sb.add_argument("--fps", type=int, default=30)
+    _add_async_flags(sb)
     sb.set_defaults(func=cmd_slice_broll)
 
     co = sub.add_parser("cutout")
@@ -747,11 +1107,63 @@ def build_parser() -> argparse.ArgumentParser:
     co.add_argument("--profile", default="webm-alpha", choices=["webm-alpha", "prores4444"])
     co.add_argument("--morph-close", type=int)
     co.add_argument("--fill-holes", type=int)
+    _add_async_flags(co)
     co.set_defaults(func=cmd_cutout)
 
     bk = sub.add_parser("brand-kits")
     bk.add_argument("kit_id", nargs="?")
     bk.set_defaults(func=cmd_brand_kits)
+
+    bks = sub.add_parser("brand-kit-save")
+    bks.add_argument("kit_id")
+    bks.add_argument("--from-json")
+    bks.add_argument("--display-name")
+    bks.add_argument("--description")
+    bks.add_argument("--base-kit")
+    bks.add_argument("--colors-json")
+    bks.add_argument("--typography-json")
+    bks.add_argument("--caption-json")
+    bks.add_argument("--rules-json")
+    bks.add_argument("--overwrite", action="store_true")
+    bks.set_defaults(func=cmd_brand_kit_save)
+
+    bke = sub.add_parser("brand-kit-evolve")
+    bke.add_argument("kit_id")
+    bke.add_argument("--patch-json", required=True)
+    bke.add_argument("--reason", required=True)
+    bke.add_argument("--source-project")
+    bke.add_argument("--author", default="agent")
+    bke.set_defaults(func=cmd_brand_kit_evolve)
+
+    fb = sub.add_parser("feedback")
+    fb.add_argument("project_id")
+    fb.add_argument("--comment")
+    fb.add_argument("--category", default="visual")
+    fb.add_argument("--scope", default="project", choices=["project", "brand_kit", "house"])
+    fb.add_argument("--rule-patch-json")
+    fb.add_argument("--promote-kit")
+    fb.add_argument("--author", default="user")
+    fb.set_defaults(func=cmd_feedback)
+
+    sch = sub.add_parser("scheduler")
+    sch.set_defaults(func=cmd_scheduler)
+
+    jb = sub.add_parser("job")
+    jb.add_argument("job_id")
+    jb.set_defaults(func=cmd_job)
+
+    jbs = sub.add_parser("jobs")
+    jbs.add_argument("--status")
+    jbs.add_argument("--batch-id")
+    jbs.add_argument("--project-id")
+    jbs.add_argument("--limit", type=int, default=50)
+    jbs.set_defaults(func=cmd_jobs)
+
+    bw = sub.add_parser("batch-wait")
+    bw.add_argument("batch_id")
+    bw.add_argument("--interval", type=float, default=2.0)
+    bw.add_argument("--timeout", type=float, default=1800.0)
+    bw.set_defaults(func=cmd_batch_wait)
 
     sx = sub.add_parser("sfx-types")
     sx.set_defaults(func=cmd_sfx_types)
@@ -768,8 +1180,10 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--fps", type=int, default=30)
     rn.add_argument("--output-name", default="final.mp4")
     rn.add_argument("--soundtrack")
+    rn.add_argument("--out-dir")
     rn.add_argument("--no-qa", action="store_true")
     rn.add_argument("--no-download", action="store_true")
+    _add_async_flags(rn)
     rn.set_defaults(func=cmd_render)
 
     qa = sub.add_parser("qa")
@@ -778,6 +1192,7 @@ def build_parser() -> argparse.ArgumentParser:
     qa.add_argument("--fps", type=float, default=3.0)
     qa.add_argument("--no-volume-adjust", action="store_true")
     qa.add_argument("--no-download", action="store_true")
+    _add_async_flags(qa)
     qa.set_defaults(func=cmd_qa)
 
     st = sub.add_parser("storage")
@@ -814,6 +1229,7 @@ def build_parser() -> argparse.ArgumentParser:
     iu.add_argument("--max-height", type=int)
     iu.add_argument("--overwrite", action="store_true")
     iu.add_argument("--no-prepare-broll", action="store_true")
+    _add_async_flags(iu)
     iu.set_defaults(func=cmd_ingest_url)
 
     return p

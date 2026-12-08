@@ -1,78 +1,113 @@
 ---
 name: editar-video-m8
-description: Orquestra a edição completa de vídeos no padrão Media8 (corte na onda NVENC, transcrição WhisperX + onda, engenharia reversa REA, curadoria por contact sheet, recorte 2.5D no bgremover, compilação GSAP Padrão Ouro v2, revisão no hf-studio e render + QA OCR GPU) via `python m8.py`. Use sempre que pedirem para editar vídeo, criar corte, compilar cenas, renderizar ou gerenciar Storage Tiering (HOT/WARM/COLD) no Media8.
+description: Playbook completo para editar 1 ou N projetos de vídeo em lote via media8-engine (CLI m8.py na LAN) com fluxo em 2 Macro-Fases (prévia no HyperFrames Studio antes do render), Brand Kits vivos com Feedback Ledger e fila inteligente de GPU/RAM.
 ---
 
-# Editar Vídeo — Media8 Engine (`m8.py`)
+# Editar Vídeo M8 (Fluxo por Projeto, Brand Kit Vivo & Lote)
 
-Todo processamento roda no servidor `media8-engine` (`:8780`) com **GPU Lock único na RTX 5070**. Aqui no cliente use sempre `python m8.py`.
+Você controla o servidor **`media8-engine`** (`:8780`) usando **`python m8.py`**. O servidor executa GPU Lock, `ResourceScheduler`, fila SQLite persistente, FFmpeg NVENC, WhisperX, `bgremover`, `rea-video`, `hf-renderer` e `rapidocr_cuda`. Você **não** edita vídeo localmente com `ffmpeg` nem lê vídeos pesados via MCP.
 
-> Leia sob demanda apenas quando for montar o JSON ou checar regras:
-> - Contrato do `project.spec.json`: [spec-schema.md](./references/spec-schema.md)
-> - Regras Padrão Ouro v2 & Tiering: [padrao-ouro-v2.md](./references/padrao-ouro-v2.md)
+---
 
-## Pré-checagem
-1. Rode `python m8.py config --show`. Se `configured: false`, peça URL, pasta de entrada, pasta de saída e Brand Kit via `ask_question` e grave com `python m8.py config ... --create-dirs`.
-2. Rode `python m8.py check` e `python m8.py brand-kits` (confirmando GPU + 5 satélites ativos).
+## Princípio 0 — Infraestrutura & Descoberta por Projeto
 
-## Fluxo Padrão de Produção (7 Passos)
+1. Valide conexão e fila no início do trabalho:
+   ```bash
+   python m8.py check
+   ```
+   - Se `projects_root` existir, rode `python m8.py scan` e apresente ao usuário os projetos encontrados (`brutos`, `assets`, `referencias`, links `.txt/.url`).
+   - Se o usuário passar **caminhos personalizados** (1 ou 10 pastas diferentes no prompt), rode `python m8.py scan <caminho> --single` para cada um.
+   - Se o usuário enviar **links da internet** (Instagram/YouTube/TikTok/Drive) para referência ou bruto, use `python m8.py ingest-url "<url>" --intent ... --project <slug> [--async --batch <lote>]`.
 
-### 1. Projeto, Ingestão de Arquivos & Links Externos
-- Crie o projeto em `HOT`: `python m8.py init <slug>`
-- Envie brutos locais (`.MOV`/`.mp4`/fotos): `python m8.py upload <slug> "<arquivo_ou_pasta>" --target inbox`
-- Se houver vídeo de referência local: `python m8.py upload <slug> "<ref.mp4>" --target references`
-- Se o usuário colar um **link** (YouTube, Shorts, Instagram, TikTok, X, MP4 direto), use `ingest-url` com o `intent` exato (nunca deixa lixo em disco no servidor):
-  - Só checar duração/formato antes: `python m8.py ingest-url "<url>" --intent inspect`
-  - Trazer para o computador local sem salvar no servidor: `python m8.py ingest-url "<url>" --intent return --out "<destino.mp4>"`
-  - Engenharia reversa (`rea-video` GPU) com limpeza automática: `python m8.py ingest-url "<url>" --intent rea_analyze --lang pt`
-  - Salvar em projeto `HOT` (`inbox`, `references` ou `derived/brolls/` com `-g 12`): `--intent save_inbox|save_reference|save_asset --project <slug>`
-  - *(Se retornar `AUTH_REQUIRED`, `COOKIE_EXPIRED` ou `CHALLENGE_REQUIRED`, pare imediatamente e informe o usuário — não faça loop.)*
-- Meça áudio antes de cortar: `python m8.py noise-check <slug>`
+2. **Confirme antes de executar** (a menos que já esteja claro no prompt):
+   - **Quais projetos** entrarão na rodada (`slugs` sugeridos pelo `scan`);
+   - **Identidade visual / Brand Kit:**
+     - Rode `python m8.py brand-kits`. Se houver um kit aderente, use-o;
+     - Se o usuário quiser visual novo ou enviou referência visual, rode `m8.py rea-analyze <slug> --ref <ref>` (ou `ingest-url --intent rea_analyze`) + briefing do usuário e **salve um novo Brand Kit** com `m8.py brand-kit-save <novo-kit> ...`;
+   - **Modo de execução:**
+     - **Padrão (`review`, 2 Macro-Fases):** preparar tudo e **parar no HyperFrames Studio (`:3010`)** para aprovação visual antes de renderizar;
+     - **Piloto automático (`autopilot`):** somente se o usuário pedir explicitamente *"já renderiza tudo / sem parar"*.
 
-### 2. Corte na Onda (`<0,25s`) & Transcrição na Onda
-- Monte `edl_manual.json` com as faixas desejadas (`{"sources": {"MAIN": "inbox/<arquivo>"}, "ranges": [{"source": "MAIN", "start": 0.0, "end": 45.0}]}`).
-- Rode o corte NVENC + detecção facial YuNet:
-  `python m8.py wave-cut <slug> --edl edl_manual.json --grade natural`
-- Transcreva com alinhamento automático na onda do áudio:
-  `python m8.py transcribe <slug>`
-- Liste palavras alinhadas e pontos de corte gastando mínimos tokens:
-  `python m8.py words <slug> --table`
+---
 
-### 3. Referência (Opcional) & Curadoria Visual (`contact_sheet.jpg`)
-- Se houver referência em `inbox/references/`:
-  `python m8.py rea-analyze <slug> --ref "inbox/references/<ref.mp4>"`
-- Indexe brutos/stock e baixe a folha visual:
-  `python m8.py contact-sheet <slug>`
-- **Auditoria visual obrigatória:** abra `.cache/<slug>/contact_sheet.jpg` com `read_file` e só use B-rolls que tenham coerência literal com a fala.
+## Macro-Fase 1 — Ingestão, Preparo de IA & Compilação até o Studio
 
-### 4. B-rolls Contínuos (`5–12s`) & Recortes 2.5D
-- Fatie B-rolls contínuos (nunca loops curtos nem imagens paradas > 4s quando houver movimento):
-  `python m8.py slice-broll <slug> --source "inbox/<arq>" --start <t0> --duration <5..12> --out "<nome>.mp4"`
-- Recorte a pessoa para camadas 2.5D (`hook_25d`, `split_3_layer`, `cinema_25d`) preservando microfone e suporte:
-  `python m8.py cutout <slug> --start <t0> --duration <dur> --out "<nome>.webm"`
-  *(Se precisar ajustar algum objeto extra: `--prompts "person,microphone,microphone stand,chair"` ou `--points "0.5,0.4,+;0.1,0.5,-"`.)*
+### Estratégia para 1 projeto vs N projetos (ex.: 10 projetos no mesmo prompt)
+- Nunca lance 10 subagentes disparando comandos pesados síncronos sem fila. Use **`--async --batch <id_lote>`** nas etapas pesadas e **`m8.py batch-wait <id_lote>`** para aguardar a conclusão controlada pelo `ResourceScheduler` (que serializa `whisperx`/`bgremover`/`rea-video`, permite **2 renders HF em paralelo** e até **4 encodes NVENC** rápidos).
+- Para organizar specs complexos em 10 projetos, você pode usar **subagentes** para preparar cada `project.spec.json` após a transcrição/assets ficarem prontos em lote.
 
-### 5. Montagem do `project.spec.json` & Compilação GSAP
-- Consulte [spec-schema.md](./references/spec-schema.md) e [padrao-ouro-v2.md](./references/padrao-ouro-v2.md).
-- Monte `.cache/<slug>/project.spec.json` (Brand Kit + `scenes` + `zooms` suaves + `auto_sfx: true` ou `sfx_events` + `hold_end_s` + `end_card`).
-- Compile: `python m8.py compile <slug> --spec .cache/<slug>/project.spec.json`
-- Se o retorno indicar violação HTTP 422 (ex.: zoom out, zoom em janela de split, split `< 5s`, ausência do narrador `> 4s`), corrija o spec antes de prosseguir.
+### Passo a passo da Macro-Fase 1
+1. **Upload estruturado por projeto:**
+   ```bash
+   python m8.py upload-project <slug> "<pasta_do_projeto>"
+   ```
+   *(Envia `brutos/` → `inbox`, `assets/` → `hf/assets`, `referencias/` → `inbox/references`, e lista URLs de `.txt`/`.url` encontradas).*
+2. **Ruído & Corte na onda:**
+   - `python m8.py noise-check <slug>` (se > `-42 dBFS` com pico próximo à fala, confirmar `denoise`/limiar).
+   - Monte `edl.json` (remova erros/respiros `>= 0.25s`) e execute:
+     ```bash
+     python m8.py wave-cut <slug> --edl edl.json [--async --batch b_prep]
+     ```
+3. **Transcrição + Palavras na Onda:**
+   ```bash
+   python m8.py transcribe <slug> --async --batch b_prep
+   python m8.py batch-wait b_prep
+   python m8.py words <slug>
+   ```
+4. **Curadoria Visual & Recorte 2.5D (quando houver B-roll/split):**
+   - `python m8.py contact-sheet <slug>` → inspecione `.cache/<slug>/contact_sheet.jpg` e escolha trecho contínuo **5–12s literal ao trecho falado** (Regra 3 e 5 em [padrao-ouro-v2.md](references/padrao-ouro-v2.md)).
+   - `python m8.py slice-broll <slug> --source ... --start ... --duration 6.5 --out broll_hook.mp4 --async --batch b_assets`
+   - `python m8.py cutout <slug> --start 0 --duration 6.5 --out assets/cutouts/hook.webm --async --batch b_assets`
+   - `python m8.py batch-wait b_assets`
+5. **Compilação HyperFrames:**
+   - Escreva `spec.json` seguindo [spec-schema.md](references/spec-schema.md) e as 10 regras de [padrao-ouro-v2.md](references/padrao-ouro-v2.md).
+   - Compile preservando cenas editadas manualmente (`"locked": true`):
+     ```bash
+     python m8.py compile <slug> --spec spec.json
+     ```
+6. **Ponto de Parada (Modo `review` padrão):**
+   - Entregue ao usuário os links do Studio:
+     - **`http://192.168.18.18:3010/#project/<slug>`** (um por projeto do lote)
+     - Além dos dados de transcrição/cenas usadas e perguntas diretas se deseja ajustar texto, timing, B-roll, estilo ou seguir para o render.
+   - **Pare aqui e aguarde o ok ou os ajustes**, salvo em modo `autopilot`.
 
-### 6. Revisão Humana no `hf-studio` (Opcional)
-- Informe ao usuário a `studio_url` retornada (`http://<host>:3010/#project/<slug>`).
-- Se o usuário editar alguma cena manualmente no Studio, marque `"locked": true` nessa cena dentro do `project.spec.json` antes de recompilar (nunca passe `--overwrite-locked` sem autorização).
+---
 
-### 7. Render GPU, QA OCR (`portao.png`) & Entrega
-- Rode o render e QA automático:
-  `python m8.py render <slug> --quality delivery`
-  *(Para prévia rápida antes do delivery, use `--quality draft`.)*
-- **Auditoria visual obrigatória:** abra `.cache/<slug>/portao.png` com `read_file` e verifique:
-  1. Textos inteiros dentro da caixa vermelha (`x 140..940, y 230..1530`);
-  2. Legendas legíveis em 1 linha sem colidir com rosto/boca;
-  3. Recorte limpo (microfone/mãos preservados, sem artefatos);
-  4. `qa.passou == true` (`-14 LUFS ± 1,5`, `<= -1,0 dBTP`, `0` quadros pretos, `0` respiros `>= 0,25s`).
-- Com tudo aprovado, informe ao usuário o caminho local salvo em `final_local` (dentro de `M8_OUTPUT_DIR`).
+## Loop de Feedback & Brand Kit Vivo
 
-## Regras Críticas de Segurança
-- **Nunca** apague arquivos de `M8_OUTPUT_DIR` nem os originais do usuário sem pedido explícito.
-- **Nunca** automatize `python m8.py tier ... --to COLD` ou `python m8.py purge-total`: aguarde solicitação explícita do usuário.
+Sempre que o usuário pedir ajustes depois de ver no Studio:
+1. **Registre cada feedback** no livro do projeto:
+   - Ajuste só deste vídeo:
+     ```bash
+     python m8.py feedback <slug> --comment "Trocar B-roll s2 para trecho mais próximo" --category broll --scope project
+     ```
+   - Ajuste que deve virar regra padrão para os próximos vídeos do kit:
+     ```bash
+     python m8.py feedback <slug> --comment "Legenda sempre 58px sem itálico agressivo" --category legenda --scope brand_kit --promote-kit <kit_id> --rule-patch-json '{"caption":{"font_px":58}}'
+     ```
+     *(Ou evolua diretamente via `python m8.py brand-kit-evolve <kit_id> --patch-json ... --reason "..." --source-project <slug>`).*
+2. Recompile com `python m8.py compile <slug> --spec spec_atualizado.json` (respeitando `"locked": true`!) e peça nova revisão no Studio quando aplicável.
+
+---
+
+## Macro-Fase 2 — Render GPU, QA Gate & Entrega
+
+1. **Renderização em lote / individual (`--async --batch`):**
+   ```bash
+   python m8.py render <slug> --quality delivery --async --batch b_render
+   python m8.py batch-wait b_render
+   ```
+   *(O `ResourceScheduler` executa até `2` renders HyperFrames em paralelo na RTX 5070 sem estourar memória/VRAM).*
+2. **Download para `<projeto>/prontos/` & Inspeção Final (`portao.png`):**
+   ```bash
+   python m8.py download <slug> renders/final.mp4 --out-dir "<pasta_do_projeto>/prontos"
+   python m8.py download <slug> renders/portao.png --out ".cache/<slug>/portao.png"
+   ```
+   *(Ou em render síncrono de 1 projeto: `python m8.py render <slug> --out-dir "<pasta_do_projeto>/prontos"` já executa render + QA OCR GPU + download).*
+3. Inspecione `.cache/<slug>/portao.png` visualmente (`passou: true`, zero cortes fora da zona segura `x 140..940, y 230..1530`, `-14 LUFS`, `<= -1.0 dBTP`). Se algum item falhar, ajuste e re-renderize apenas o projeto reprovado.
+
+---
+
+## Higiene & Pós-Entrega
+
+- **Nunca** chame `purge-total` automaticamente. Pergunte ao usuário após a entrega se deseja mover para `WARM` (`m8.py tier <slug> --to WARM`, liberando brutos do SSD e mantendo S3 RustFS) ou `COLD`.

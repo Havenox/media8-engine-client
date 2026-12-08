@@ -1,258 +1,213 @@
-"""Testes unitários do CLI m8.py usando servidor HTTP simulado (zero dependências externas)."""
-
 from __future__ import annotations
 
-import hashlib
-import http.server
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
-import threading
 import unittest
-import urllib.parse
 from contextlib import redirect_stdout
 from pathlib import Path
-from typing import Any
+from unittest import mock
 
-CLIENT_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(CLIENT_ROOT))
-import m8  # noqa: E402
-
-
-class _MockState:
-    def __init__(self) -> None:
-        self.uploads: list[dict[str, Any]] = []
-        self.files: dict[str, bytes] = {
-            "derived/contact_sheet.jpg": b"FAKEJPEG_SHEET",
-            "renders/portao.png": b"FAKEPNG_PORTAO",
-            "renders/final.mp4": b"FAKE_MP4_DELIVERY_DATA",
-        }
-        self.requests: list[tuple[str, str, Any]] = []
-
-
-class _MockHandler(http.server.BaseHTTPRequestHandler):
-    state: _MockState
-
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        return
-
-    def _send_json(self, code: int, payload: Any) -> None:
-        raw = json.dumps(payload).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(raw)))
-        self.end_headers()
-        self.wfile.write(raw)
-
-    def do_GET(self) -> None:  # noqa: N802
-        parsed = urllib.parse.urlsplit(self.path)
-        qs = urllib.parse.parse_qs(parsed.query)
-        self.state.requests.append(("GET", parsed.path, qs))
-        if parsed.path == "/health":
-            return self._send_json(
-                200,
-                {
-                    "status": "ok",
-                    "gpu": {"gpu_name": "RTX 5070", "vram_free_mb": 10000},
-                    "gpu_lock": {"busy": False},
-                    "storage_backend": "s3",
-                },
-            )
-        if parsed.path == "/v1/satellites":
-            return self._send_json(200, {"bgremover": {"reachable": True}, "hf_renderer": {"reachable": True}})
-        if parsed.path == "/v1/library/brand-kits":
-            return self._send_json(200, {"brand_kits": [{"id": "consultorio-elegancia"}]})
-        if parsed.path == "/v1/library/sfx":
-            return self._send_json(200, {"types_count": 21, "sfx_types": [{"type": "whoosh"}]})
-        if parsed.path.endswith("/words"):
-            return self._send_json(
-                200,
-                {
-                    "project_id": "demo",
-                    "source": "onda",
-                    "duration_s": 5.0,
-                    "cuts": [],
-                    "words_count": 2,
-                    "words": [{"start": 0.1, "end": 0.4, "text": "Olá"}, {"start": 0.5, "end": 0.9, "text": "mundo"}],
-                },
-            )
-        if parsed.path.endswith("/download"):
-            rel = (qs.get("path") or [""])[0]
-            data = self.state.files.get(rel)
-            if data is None:
-                return self._send_json(404, {"detail": "not found"})
-            self.send_response(200)
-            self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        if parsed.path == "/v1/ingest-url":
-            intent = body.get("intent")
-            if intent == "return":
-                mp4 = b"RETURN_URL_STREAM_BYTES_" * 64
-                sha = hashlib.sha256(mp4).hexdigest()
-                self.send_response(200)
-                self.send_header("Content-Type", "video/mp4")
-                self.send_header("Content-Length", str(len(mp4)))
-                self.send_header("X-Media-Sha256", sha)
-                self.send_header("X-Source-Platform", "youtube")
-                self.send_header("X-Media-Duration", "19.0")
-                self.send_header("X-Auth-Mode", "anonymous")
-                self.end_headers()
-                self.wfile.write(mp4)
-                return
-            return self._send_json(200, {"intent": intent, "url": body.get("url"), "platform": "youtube"})
-        self._send_json(200, {"ok": True})
-
-    def do_POST(self) -> None:  # noqa: N802
-        parsed = urllib.parse.urlsplit(self.path)
-        qs = urllib.parse.parse_qs(parsed.query)
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length > 0 else b""
-        if parsed.path.endswith("/upload-raw"):
-            sha = hashlib.sha256(raw).hexdigest()
-            exp = self.headers.get("X-Expected-SHA256")
-            if exp and exp != sha:
-                return self._send_json(400, {"detail": "sha mismatch"})
-            fname = (qs.get("filename") or ["file.bin"])[0]
-            target = (qs.get("target") or ["inbox"])[0]
-            self.state.uploads.append({"filename": fname, "target": target, "sha256": sha, "size_bytes": len(raw)})
-            return self._send_json(
-                200,
-                {"project_id": "demo", "target": target, "rel_path": f"{target}/{fname}", "size_bytes": len(raw), "sha256": sha, "deduplicated": False},
-            )
-        body = json.loads(raw.decode("utf-8")) if raw else {}
-        self.state.requests.append(("POST", parsed.path, body))
-        if parsed.path.endswith("/assets/contact-sheet"):
-            return self._send_json(200, {"project_id": "demo", "items_count": 1})
-        if parsed.path.endswith("/scene-compile"):
-            return self._send_json(200, {"project_id": "demo", "brand_kit": body["spec"].get("brand_kit"), "compiled_scenes": ["s1"]})
-        if parsed.path.endswith("/render"):
-            return self._send_json(200, {"final_mp4": "/data/m8studio/projects/demo/renders/final.mp4", "qa": {"passou": True, "folha": "/data/m8studio/projects/demo/renders/portao.png"}})
-        if parsed.path == "/v1/ingest-url":
-            intent = body.get("intent")
-            if intent == "return":
-                mp4 = b"RETURN_URL_STREAM_BYTES_" * 64
-                sha = hashlib.sha256(mp4).hexdigest()
-                self.send_response(200)
-                self.send_header("Content-Type", "video/mp4")
-                self.send_header("Content-Length", str(len(mp4)))
-                self.send_header("X-Media-Sha256", sha)
-                self.send_header("X-Source-Platform", "youtube")
-                self.send_header("X-Media-Duration", "19.0")
-                self.send_header("X-Auth-Mode", "anonymous")
-                self.end_headers()
-                self.wfile.write(mp4)
-                return
-            return self._send_json(200, {"intent": intent, "url": body.get("url"), "platform": "youtube"})
-        self._send_json(200, {"ok": True})
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import m8
 
 
 class TestM8Cli(unittest.TestCase):
-    def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        self.state = _MockState()
+    def test_config_writes_projects_root_and_check_uses_env(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_path = root / ".env"
+            proj_root = root / "MeusProjetos"
 
-        class Handler(_MockHandler):
-            state = self.state
+            with mock.patch.object(m8, "ENV_FILE", env_path):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = m8.main(
+                        [
+                            "config",
+                            "--url",
+                            "http://192.168.18.18:8780/",
+                            "--projects-root",
+                            str(proj_root),
+                            "--create-dirs",
+                        ]
+                    )
+                self.assertEqual(rc, 0)
+                out = json.loads(buf.getvalue())
+                self.assertEqual(out["M8_ENGINE_URL"], "http://192.168.18.18:8780")
+                self.assertEqual(Path(out["M8_PROJECTS_ROOT"]), proj_root.resolve())
+                self.assertTrue(out["configured"])
+                self.assertEqual(out["M8_DEFAULT_BRAND_KIT"], "")
+                self.assertTrue(proj_root.is_dir())
 
-        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.port = self.srv.server_address[1]
-        self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
-        self.thread.start()
+                saved = m8._read_env_dict()
+                self.assertEqual(saved["M8_PROJECTS_ROOT"], str(proj_root.resolve()))
+                self.assertEqual(saved.get("M8_DEFAULT_BRAND_KIT", ""), "")
 
-        self._orig_env_file = m8.ENV_FILE
-        self._orig_cache_dir = m8.CACHE_DIR
-        self._orig_environ = dict(os.environ)
-        m8.ENV_FILE = self.root / ".env"
-        m8.CACHE_DIR = self.root / ".cache"
-
-    def tearDown(self) -> None:
-        self.srv.shutdown()
-        self.srv.server_close()
-        m8.ENV_FILE = self._orig_env_file
-        m8.CACHE_DIR = self._orig_cache_dir
-        os.environ.clear()
-        os.environ.update(self._orig_environ)
-        self.tmp.cleanup()
-
-    def _run(self, argv: list[str]) -> str:
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            rc = m8.main(argv)
-        self.assertEqual(rc, 0)
-        return buf.getvalue()
-
-    def test_config_check_upload_words_contact_compile_render_and_tier(self) -> None:
-        in_dir = self.root / "in"
-        out_dir = self.root / "out"
-        in_dir.mkdir()
-        (in_dir / "clip.mp4").write_bytes(b"STREAM_TEST_BYTES_12345")
-
-        cfg_out = json.loads(
-            self._run(
-                [
-                    "config",
-                    "--url",
-                    f"http://127.0.0.1:{self.port}",
-                    "--input-dir",
-                    str(in_dir),
-                    "--output-dir",
-                    str(out_dir),
-                    "--brand-kit",
-                    "consultorio-elegancia",
-                    "--create-dirs",
-                ]
+    def test_scan_and_upload_project_discovers_folders_and_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "Podcast Ep 12 - Corte 03!"
+            (proj / "brutos").mkdir(parents=True)
+            (proj / "brutos" / "camA.mp4").write_bytes(b"raw-video")
+            (proj / "assets" / "logos").mkdir(parents=True)
+            (proj / "assets" / "logos" / "logo.png").write_bytes(b"png")
+            (proj / "referencias").mkdir(parents=True)
+            (proj / "referencias" / "links.txt").write_text(
+                "https://www.instagram.com/reel/ABC123/\n", encoding="utf-8"
             )
-        )
-        self.assertTrue(cfg_out["configured"])
+            (proj / "referencias" / "ref_local.mp4").write_bytes(b"ref-vid")
 
-        chk = json.loads(self._run(["check"]))
-        self.assertTrue(chk["ok"])
-        self.assertEqual(chk["gpu"], "RTX 5070")
+            env_path = root / ".env"
+            env_path.write_text(
+                f"M8_ENGINE_URL=http://192.168.18.18:8780\nM8_PROJECTS_ROOT={root}\n",
+                encoding="utf-8",
+            )
 
-        up = json.loads(self._run(["upload", "demo"]))
-        self.assertEqual(up["uploaded_count"], 1)
-        self.assertEqual(up["files"][0]["sha256"], hashlib.sha256(b"STREAM_TEST_BYTES_12345").hexdigest())
+            with mock.patch.object(m8, "ENV_FILE", env_path), mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("M8_PROJECTS_ROOT", None)
+                os.environ.pop("M8_INPUT_DIR", None)
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = m8.main(["scan"])
+                self.assertEqual(rc, 0)
+                scanned = json.loads(buf.getvalue())
+                self.assertEqual(scanned["count"], 1)
+                p = scanned["projects"][0]
+                self.assertEqual(p["slug"], "podcast-ep-12-corte-03")
+                self.assertEqual(p["brutos"], ["brutos/camA.mp4"])
+                self.assertEqual(p["assets"], ["assets/logos/logo.png"])
+                self.assertIn("https://www.instagram.com/reel/ABC123/", p["reference_urls"])
+                self.assertIn("referencias/ref_local.mp4", p["reference_files"])
 
-        wd = json.loads(self._run(["words", "demo"]))
-        self.assertEqual(wd["words_count"], 2)
+            uploaded_calls: list[tuple[str, str, str]] = []
 
-        cs = json.loads(self._run(["contact-sheet", "demo"]))
-        self.assertTrue(Path(cs["contact_sheet_local"]).is_file())
+            def fake_stream(pid: str, local_file: Path, *, target: str = "inbox", subdir: str = "", overwrite: bool = False):
+                uploaded_calls.append((target, subdir, local_file.name))
+                return {"saved_rel": f"{target}/{local_file.name}"}
 
-        spec_path = self.root / "spec.json"
-        spec_path.write_text(json.dumps({"duration": 5.0, "scenes": []}), encoding="utf-8")
-        cp = json.loads(self._run(["compile", "demo", "--spec", str(spec_path)]))
-        self.assertEqual(cp["brand_kit"], "consultorio-elegancia")
+            with (
+                mock.patch.object(m8, "ENV_FILE", env_path),
+                mock.patch.object(m8, "_http_json", return_value={"project_id": "ep12-c03"}) as http_mock,
+                mock.patch.object(m8, "_stream_upload_raw", side_effect=fake_stream),
+            ):
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = m8.main(["upload-project", "ep12-c03", str(proj), "--overwrite"])
+                self.assertEqual(rc, 0)
+                http_mock.assert_called_once_with("POST", "/v1/projects/ep12-c03/init")
+                up_out = json.loads(buf.getvalue())
+                self.assertEqual(up_out["uploaded_count"], 4)
+                self.assertIn(("inbox", "", "camA.mp4"), uploaded_calls)
+                self.assertIn(("hf_assets", "logos", "logo.png"), uploaded_calls)
+                self.assertIn(("references", "", "links.txt"), uploaded_calls)
+                self.assertIn(("references", "", "ref_local.mp4"), uploaded_calls)
+                self.assertEqual(up_out["reference_urls"], ["https://www.instagram.com/reel/ABC123/"])
 
-        rn = json.loads(self._run(["render", "demo", "--quality", "draft"]))
-        self.assertTrue(Path(rn["portao_local"]).is_file())
-        self.assertTrue(Path(rn["final_local"]).is_file())
-        self.assertEqual(Path(rn["final_local"]).read_bytes(), b"FAKE_MP4_DELIVERY_DATA")
+    def test_brand_kit_evolve_feedback_async_batch_and_render_out_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_path = root / ".env"
+            proj_root = root / "Projetos"
+            (proj_root / "corte-x").mkdir(parents=True)
+            env_path.write_text(
+                f"M8_ENGINE_URL=http://192.168.18.18:8780\nM8_PROJECTS_ROOT={proj_root}\n",
+                encoding="utf-8",
+            )
 
-        self._run(["tier", "demo", "--to", "WARM"])
-        self._run(["purge-total", "demo", "--confirm-slug", "demo"])
+            with (
+                mock.patch.object(m8, "ENV_FILE", env_path),
+                mock.patch.dict(os.environ, {}, clear=False),
+                mock.patch.object(m8, "_http_json") as http_mock,
+            ):
+                os.environ.pop("M8_EXPORTS_ROOT", None)
+                os.environ.pop("M8_OUTPUT_DIR", None)
+                os.environ.pop("M8_PROJECTS_ROOT", None)
+                http_mock.return_value = {"kit_id": "dr-x", "version": 2}
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = m8.main(
+                        [
+                            "brand-kit-evolve",
+                            "dr-x",
+                            "--patch-json",
+                            '{"caption":{"font_px":60}}',
+                            "--reason",
+                            "Legenda menor",
+                            "--source-project",
+                            "corte-x",
+                        ]
+                    )
+                self.assertEqual(rc, 0)
+                http_mock.assert_called_with(
+                    "PATCH",
+                    "/v1/library/brand-kits/dr-x",
+                    {
+                        "reason": "Legenda menor",
+                        "source_project": "corte-x",
+                        "rules": {"caption": {"font_px": 60}},
+                    },
+                )
 
-        ins = json.loads(self._run(["ingest-url", "https://youtube.com/watch?v=demo", "--intent", "inspect"]))
-        self.assertEqual(ins["platform"], "youtube")
-        dl_out = self.root / "dl_ref.mp4"
-        ret = json.loads(
-            self._run(["ingest-url", "https://youtube.com/watch?v=demo", "--intent", "return", "--out", str(dl_out)])
-        )
-        self.assertEqual(Path(ret["local_file"]).read_bytes(), b"RETURN_URL_STREAM_BYTES_" * 64)
-        self.assertEqual(ret["platform"], "youtube")
+                http_mock.reset_mock()
+                http_mock.return_value = {"job_id": "j123", "status": "queued", "batch_id": "lote10"}
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = m8.main(["render", "corte-x", "--async", "--batch", "lote10"])
+                self.assertEqual(rc, 0)
+                http_mock.assert_called_with(
+                    "POST",
+                    "/v1/projects/corte-x/render?async_job=true&batch_id=lote10",
+                    {
+                        "quality": "delivery",
+                        "fps": 30,
+                        "gpu": True,
+                        "output_name": "final.mp4",
+                        "soundtrack_path": None,
+                        "run_qa": True,
+                    },
+                )
 
-    def test_help_cli_invocation(self) -> None:
-        res = subprocess.run([sys.executable, str(CLIENT_ROOT / "m8.py"), "--help"], capture_output=True, text=True, check=True)
-        self.assertIn("wave-cut", res.stdout)
-        self.assertIn("ingest-url", res.stdout)
-        self.assertIn("purge-total", res.stdout)
+                # Sync render without M8_EXPORTS_ROOT saves directly to <M8_PROJECTS_ROOT>/<slug>/prontos/
+                http_mock.reset_mock()
+                http_mock.return_value = {"qa": {"passou": True, "folha": "renders/portao.png"}}
+                dl_calls: list[tuple[str, str, Path]] = []
+
+                def fake_dl(pid: str, remote_path: str, dest: Path) -> Path:
+                    dl_calls.append((pid, remote_path, dest))
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(b"ok")
+                    return dest
+
+                with (
+                    mock.patch.object(m8, "CACHE_DIR", root / ".cache"),
+                    mock.patch.object(m8, "_download_file", side_effect=fake_dl),
+                ):
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        rc = m8.main(["render", "corte-x"])
+                    self.assertEqual(rc, 0)
+                    out = json.loads(buf.getvalue())
+                    expected_final = (proj_root / "corte-x" / "prontos" / "final.mp4").resolve()
+                    self.assertEqual(Path(out["final_local"]), expected_final)
+                    self.assertIn(("corte-x", "renders/final.mp4", expected_final), dl_calls)
+
+    def test_batch_wait_polls_until_done(self) -> None:
+        with mock.patch.object(
+            m8,
+            "_http_json",
+            side_effect=[
+                {"batch_id": "b1", "done": False, "completed": 1, "failed": 0},
+                {"batch_id": "b1", "done": True, "completed": 3, "failed": 0},
+            ],
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = m8.main(["batch-wait", "b1", "--interval", "0.01"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(buf.getvalue())["completed"], 3)
 
 
 if __name__ == "__main__":
