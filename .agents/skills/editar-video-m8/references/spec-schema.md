@@ -36,7 +36,7 @@
 }
 ```
 
-> Use `python m8.py sfx-types` para consultar os 21 tipos de SFX disponíveis (`pop`, `whoosh`, `whoosh-grande`, `impacto`, `revelacao`, `erro`, `sucesso`, etc.).
+> Use `python m8.py sfx-types` para consultar os 21 tipos de SFX disponíveis (`pop`, `whoosh`, `whoosh-grande`, `impacto`, `revelacao`, `erro`, `sucesso`, etc.) e os níveis suportados (`destaque`, `medio`, `discreto`, `baixo`, sinônimos `leve`/`suave`/`sutil` → `discreto`, ou número em dBFS como `-15`).
 
 ## Tipos de Cenas (`scenes[]`)
 
@@ -138,5 +138,5 @@
 
 ### 6. `cinema_25d` e `custom_html`
 - `cinema_25d`: `bg_src`, `cutout_src`, `headline`, `headline_ital`.
-- `custom_html`: preserva HTML manual em `hf/compositions/cenas/<id>.html` (ou grava `html` quando `locked: false`).
+- `custom_html`: preserva HTML manual em `hf/compositions/cenas/<id>.html` (ou grava `html` quando `locked: false`). **Importante:** não duplique `<video src="assets/cut.mp4">` dentro de sub-composições `custom_html` (o vídeo principal já está na camada `#cam` do `index.html`; duplicar força extração/decodificação redundante de frames no render).
 - Qualquer cena com `"locked": true` permanece intacta em recompilações subsequentes.
