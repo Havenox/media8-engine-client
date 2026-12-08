@@ -57,7 +57,7 @@ Você controla o servidor **`media8-engine`** (`:8780`) usando **`python m8.py`*
 4. **Curadoria Visual & Recorte 2.5D (quando houver B-roll/split):**
    - `python m8.py contact-sheet <slug>` → inspecione `.cache/<slug>/contact_sheet.jpg` e escolha trecho contínuo **5–12s literal ao trecho falado** (Regra 3 e 5 em [padrao-ouro-v2.md](references/padrao-ouro-v2.md)).
    - `python m8.py slice-broll <slug> --source ... --start ... --duration 6.5 --out broll_hook.mp4 --async --batch b_assets`
-   - `python m8.py cutout <slug> --start 0 --duration 6.5 --out assets/cutouts/hook.webm --async --batch b_assets`
+   - `python m8.py cutout <slug> --start 0 --duration 6.5 --out hook.webm --async --batch b_assets`
    - `python m8.py batch-wait b_assets`
 5. **Compilação HyperFrames:**
    - Escreva `spec.json` seguindo [spec-schema.md](references/spec-schema.md) e as 10 regras de [padrao-ouro-v2.md](references/padrao-ouro-v2.md).
