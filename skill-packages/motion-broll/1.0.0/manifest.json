@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "motion-broll",
+  "version": "1.0.0",
+  "summary": "B-roll gráfico ancorado a palavras da narração.",
+  "tags": [
+    "motion"
+  ],
+  "origin": {
+    "license": "MIT",
+    "git": "https://github.com/Barty-Bart/motion-graphics.git",
+    "commit": "3d83d987d658601d8a1269eb691622bdcd427335",
+    "subset": [
+      "skills/motion-broll/SKILL.md"
+    ]
+  },
+  "render_profile": "dom-2d",
+  "host_scripts_policy": "disabled",
+  "instructions": "SKILL.md",
+  "bridge": "m8-bridge.md",
+  "inputs_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "runtime_files": [
+    {
+      "path": "runtime/scene.js",
+      "sha256": "be4a1fd821826e4d3841af8a53ba35ff14f15fa855388cd4831916b954f206ce"
+    }
+  ],
+  "references": [
+    "references/motion-broll.md"
+  ],
+  "examples": [
+    "examples/demo/index.html"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "beat-sync-editing",
+  "version": "1.0.0",
+  "summary": "Cortes e acentos pelos eventos da faixa do projeto.",
+  "tags": [
+    "motion"
+  ],
+  "origin": {
+    "license": "MIT",
+    "git": "https://github.com/iart-ai/motion-skills.git",
+    "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+    "subset": [
+      "skills/animation-principles/SKILL.md"
+    ]
+  },
+  "render_profile": "dom-2d",
+  "host_scripts_policy": "disabled",
+  "instructions": "SKILL.md",
+  "bridge": "m8-bridge.md",
+  "inputs_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "runtime_files": [
+    {
+      "path": "runtime/scene.js",
+      "sha256": "be4a1fd821826e4d3841af8a53ba35ff14f15fa855388cd4831916b954f206ce"
+    }
+  ],
+  "references": [
+    "references/animation-principles.md"
+  ],
+  "examples": [
+    "examples/demo/index.html"
+  ]
+}

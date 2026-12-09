@@ -15,6 +15,23 @@ import m8
 
 
 class TestM8Cli(unittest.TestCase):
+    def test_seed_eight_pinned_snapshots_and_install(self):
+        import base64, zipfile
+        seed = m8.REPO_ROOT / "skill-packages/library-seed.json"
+        entries=json.loads(seed.read_text(encoding="utf-8"))["packages"]
+        expected={"apple-liquid-glass","animation-principles","motion-art-direction","beat-sync-editing","motion-broll","explainer-high-energy","animated-infographic","threejs-scene-motion"}
+        self.assertEqual({e["id"] for e in entries},expected)
+        with mock.patch.object(m8,"_http_json",return_value={"ok":True}) as http:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(m8.main(["skills-seed","--manifest",str(seed)]),0)
+            self.assertEqual(http.call_count,8)
+            for call,entry in zip(http.call_args_list,entries):
+                method,path,body=call.args
+                self.assertEqual((method,path),("POST","/v1/admin/skills/install"))
+                self.assertEqual(body["snapshot_sha256"],entry["snapshot_sha256"])
+                with zipfile.ZipFile(io.BytesIO(base64.b64decode(body["archive"]))) as archive:
+                    self.assertEqual(json.loads(archive.read("manifest.json"))["id"],entry["id"])
+
     def test_compile_omits_implicit_brand_and_default_is_admin_only(self):
         with tempfile.TemporaryDirectory() as temp, mock.patch.object(m8, "_http_json", return_value={}) as http:
             spec = Path(temp) / "spec.json"

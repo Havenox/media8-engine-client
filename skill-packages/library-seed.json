@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "id": "animation-principles",
+      "version": "1.0.0",
+      "path": "animation-principles/1.0.0",
+      "snapshot_sha256": "aaf4167a972f749fb4beefeb22cfa02878b34d3f965a2a8122dd86c45440e5de",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/iart-ai/motion-skills.git",
+        "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+        "subset": [
+          "skills/animation-principles/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "motion-art-direction",
+      "version": "1.0.0",
+      "path": "motion-art-direction/1.0.0",
+      "snapshot_sha256": "9154e305f51f21a02d26bfa400043fcc361d31713b419cb0d49a7272cdb8f3cc",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/iart-ai/motion-skills.git",
+        "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+        "subset": [
+          "skills/motion-art-direction/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "beat-sync-editing",
+      "version": "1.0.0",
+      "path": "beat-sync-editing/1.0.0",
+      "snapshot_sha256": "e3032b27dd7804a5a562dc5a55fd2b79547534d02208152f02f81504fa8c0b2e",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/iart-ai/motion-skills.git",
+        "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+        "subset": [
+          "skills/animation-principles/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "motion-broll",
+      "version": "1.0.0",
+      "path": "motion-broll/1.0.0",
+      "snapshot_sha256": "25629d850008f46d3a68b38528db3e74cc18a5abf2f348ba590e7dadebe98f94",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/Barty-Bart/motion-graphics.git",
+        "commit": "3d83d987d658601d8a1269eb691622bdcd427335",
+        "subset": [
+          "skills/motion-broll/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "explainer-high-energy",
+      "version": "1.0.0",
+      "path": "explainer-high-energy/1.0.0",
+      "snapshot_sha256": "354dd2404b5140d4472d4a774e6a9afcb2f3ded75339c4011b6eb6cac0e6841e",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/Barty-Bart/motion-graphics.git",
+        "commit": "3d83d987d658601d8a1269eb691622bdcd427335",
+        "subset": [
+          "skills/explainer-high-energy/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "animated-infographic",
+      "version": "1.0.0",
+      "path": "animated-infographic/1.0.0",
+      "snapshot_sha256": "065d58982ea9d332ffb64b93f0035cf0566d47da77f05c16f75a8b0dfbff9220",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/iart-ai/motion-skills.git",
+        "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+        "subset": [
+          "skills/animated-infographic/SKILL.md"
+        ]
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "apple-liquid-glass",
+      "version": "1.0.0",
+      "path": "apple-liquid-glass/1.0.0",
+      "snapshot_sha256": "136c23b576dfb9ad5a1573b6dc005166a2053a83173ef9d70408fb017877db32",
+      "origin": {
+        "license": "MIT",
+        "author": "Media8"
+      },
+      "render_profile": "dom-2d"
+    },
+    {
+      "id": "threejs-scene-motion",
+      "version": "1.0.0",
+      "path": "threejs-scene-motion/1.0.0",
+      "snapshot_sha256": "67791fd1e565348cfb8926dd6e54e1d341b71f9afd979fbea2ac2c05e45c1598",
+      "origin": {
+        "license": "MIT",
+        "git": "https://github.com/cloudai-x/threejs-skills.git",
+        "commit": "0e181866f095b5f06d005133876e926515390d95",
+        "subset": [
+          "skills/threejs-fundamentals/SKILL.md",
+          "skills/threejs-geometry/SKILL.md",
+          "skills/threejs-materials/SKILL.md",
+          "skills/threejs-lighting/SKILL.md",
+          "skills/threejs-shaders/SKILL.md"
+        ]
+      },
+      "render_profile": "webgl-heavy"
+    }
+  ]
+}

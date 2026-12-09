@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "id": "threejs-scene-motion",
+  "version": "1.0.0",
+  "summary": "Cenas 3D com Three.js r186 e WebGLRenderer.",
+  "tags": [
+    "runtime"
+  ],
+  "origin": {
+    "license": "MIT",
+    "git": "https://github.com/cloudai-x/threejs-skills.git",
+    "commit": "0e181866f095b5f06d005133876e926515390d95",
+    "subset": [
+      "skills/threejs-fundamentals/SKILL.md",
+      "skills/threejs-geometry/SKILL.md",
+      "skills/threejs-materials/SKILL.md",
+      "skills/threejs-lighting/SKILL.md",
+      "skills/threejs-shaders/SKILL.md"
+    ]
+  },
+  "render_profile": "webgl-heavy",
+  "host_scripts_policy": "disabled",
+  "instructions": "SKILL.md",
+  "bridge": "m8-bridge.md",
+  "inputs_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "runtime_files": [
+    {
+      "path": "runtime/scene.js",
+      "sha256": "4eaca72ded2e938bfbe385c4745da8efa73585d1a0095905c1d3ac9ac44e259f"
+    },
+    {
+      "path": "runtime/three.core.js",
+      "sha256": "9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6"
+    },
+    {
+      "path": "runtime/three.module.js",
+      "sha256": "9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea"
+    }
+  ],
+  "references": [
+    "references/three-license.md",
+    "references/threejs-fundamentals.md",
+    "references/threejs-geometry.md",
+    "references/threejs-lighting.md",
+    "references/threejs-materials.md",
+    "references/threejs-shaders.md"
+  ],
+  "examples": [
+    "examples/demo/index.html"
+  ]
+}

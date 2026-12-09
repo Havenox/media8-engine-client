@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import io
+import zipfile
 import hashlib
 import http.client
 import json
@@ -825,6 +828,46 @@ def cmd_sfx_types(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _package_payload(folder: Path) -> dict[str, Any]:
+    if not folder.is_dir() or folder.is_symlink():
+        raise ValueError("Pasta de skill inválida")
+    buffer = io.BytesIO()
+    rows = []
+    with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+        for item in sorted(folder.rglob("*"),key=lambda p:p.relative_to(folder).as_posix()):
+            if item.is_symlink() or getattr(item.lstat(),"st_file_attributes",0) & 0x400:
+                raise ValueError("Link ou junction no pacote")
+            if item.is_file():
+                rel=item.relative_to(folder).as_posix()
+                data=item.read_bytes()
+                rows.append(rel+":"+hashlib.sha256(data).hexdigest())
+                archive.writestr(rel,data)
+    fingerprint=hashlib.sha256("\n".join(rows).encode()).hexdigest()
+    return {"snapshot_sha256":fingerprint,"archive":base64.b64encode(buffer.getvalue()).decode(),"approve_bridge":True}
+
+
+def cmd_skills_install(args: argparse.Namespace) -> int:
+    body = _package_payload(Path(args.path)) if args.path else {"git":args.git,"commit":args.commit,"approve_bridge":True}
+    _emit(_http_json("POST","/v1/admin/skills/install",body))
+    return 0
+
+
+def cmd_skills_seed(args: argparse.Namespace) -> int:
+    path=Path(args.manifest).resolve()
+    entries=json.loads(path.read_text(encoding="utf-8"))["packages"]
+    packages=[]
+    for entry in entries:
+        folder=(path.parent/entry["path"]).resolve()
+        if not folder.is_relative_to(path.parent):
+            raise ValueError("Caminho de pacote fora do seed")
+        body=_package_payload(folder)
+        if body["snapshot_sha256"]!=entry["snapshot_sha256"]:
+            raise ValueError("Hash do seed divergente: "+entry["id"])
+        packages.append(body)
+    _emit({"installed":[_http_json("POST","/v1/admin/skills/install",p) for p in packages]})
+    return 0
+
+
 def cmd_default_preset(args: argparse.Namespace) -> int:
     path = "/v1/admin/default-edit-preset"
     if args.preset_id:
@@ -1122,6 +1165,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_async_flags(co)
     co.set_defaults(func=cmd_cutout)
 
+    sk = sub.add_parser("skills-install")
+    source = sk.add_mutually_exclusive_group(required=True)
+    source.add_argument("--path")
+    source.add_argument("--git")
+    sk.add_argument("--commit")
+    sk.set_defaults(func=cmd_skills_install)
+    seed = sub.add_parser("skills-seed")
+    seed.add_argument("--manifest",default=str(REPO_ROOT/"skill-packages/library-seed.json"))
+    seed.set_defaults(func=cmd_skills_seed)
     default = sub.add_parser("default-preset")
     default.add_argument("preset_id", nargs="?")
     default.add_argument("--reason")

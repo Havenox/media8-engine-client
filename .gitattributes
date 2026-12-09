@@ -1,0 +1,2 @@
+skill-packages/** -text
+skill-packages/threejs-scene-motion/1.0.0/runtime/three.*.js -whitespace
