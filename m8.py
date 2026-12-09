@@ -142,6 +142,11 @@ def _http_json(method: str, path: str, body: dict[str, Any] | None = None, timeo
     url = f"{_base_url()}{path}"
     data = json.dumps(body).encode("utf-8") if body is not None else None
     headers = {"Accept": "application/json", **_auth_headers()}
+    if path.startswith("/v1/admin/"):
+        key = os.environ.get("M8_ADMIN_API_KEY")
+        if not key:
+            raise RuntimeError("Defina M8_ADMIN_API_KEY para operações administrativas")
+        headers["X-Admin-Key"] = key
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -669,10 +674,8 @@ def _parse_points(spec: str | None) -> list[dict[str, Any]] | None:
 
 
 def cmd_cutout(args: argparse.Namespace) -> int:
-    prompts = [p.strip() for p in args.prompts.split(",") if p.strip()] if args.prompts else None
-    excludes = [p.strip() for p in args.exclude.split(",") if p.strip()] if args.exclude else None
-    if args.mode == "prompt" and prompts is None:
-        prompts = ["person", "microphone", "microphone stand"]
+    prompts = [p.strip() for p in args.prompts.split(",") if p.strip()] if args.prompts is not None else None
+    excludes = [p.strip() for p in args.exclude.split(",") if p.strip()] if args.exclude is not None else None
     body: dict[str, Any] = {
         "source_rel": args.source,
         "start": args.start,
@@ -822,10 +825,19 @@ def cmd_sfx_types(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_default_preset(args: argparse.Namespace) -> int:
+    path = "/v1/admin/default-edit-preset"
+    if args.preset_id:
+        if not args.reason:
+            raise ValueError("Informe --reason para trocar o edit-preset padrão")
+        _emit(_http_json("PUT", path, {"default_edit_preset_id": args.preset_id, "reason": args.reason}))
+    else:
+        _emit(_http_json("GET", path))
+    return 0
+
+
 def cmd_compile(args: argparse.Namespace) -> int:
     spec = json.loads(Path(args.spec).expanduser().read_text(encoding="utf-8"))
-    if not spec.get("brand_kit") and _default_brand_kit():
-        spec["brand_kit"] = _default_brand_kit()
     body = {"spec": spec, "force_unlocked_only": not args.overwrite_locked}
     _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/scene-compile", body))
     return 0
@@ -860,7 +872,7 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 
 def cmd_qa(args: argparse.Namespace) -> int:
-    body = {"video_rel": args.video, "fps": args.fps, "ajustar_volume": not args.no_volume_adjust}
+    body = {"video_rel": args.video, "fps": args.fps, "ajustar_volume": False if args.no_volume_adjust else None}
     res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/qa{_async_query(args)}", body)
     if res.get("job_id"):
         _emit(res)
@@ -1041,10 +1053,10 @@ def build_parser() -> argparse.ArgumentParser:
     wc = sub.add_parser("wave-cut")
     wc.add_argument("project_id")
     wc.add_argument("--edl", required=True)
-    wc.add_argument("--grade", default="natural")
+    wc.add_argument("--grade")
     wc.add_argument("--limiar", type=float)
     wc.add_argument("--crf", type=int, default=18)
-    wc.add_argument("--fps", type=int, default=30)
+    wc.add_argument("--fps", type=float)
     _add_async_flags(wc)
     wc.set_defaults(func=cmd_wave_cut)
 
@@ -1089,8 +1101,8 @@ def build_parser() -> argparse.ArgumentParser:
     sb.add_argument("--start", type=float, required=True)
     sb.add_argument("--duration", type=float, required=True)
     sb.add_argument("--out", required=True)
-    sb.add_argument("--width", type=int, default=1080)
-    sb.add_argument("--fps", type=int, default=30)
+    sb.add_argument("--width", type=int)
+    sb.add_argument("--fps", type=float)
     _add_async_flags(sb)
     sb.set_defaults(func=cmd_slice_broll)
 
@@ -1109,6 +1121,11 @@ def build_parser() -> argparse.ArgumentParser:
     co.add_argument("--fill-holes", type=int)
     _add_async_flags(co)
     co.set_defaults(func=cmd_cutout)
+
+    default = sub.add_parser("default-preset")
+    default.add_argument("preset_id", nargs="?")
+    default.add_argument("--reason")
+    default.set_defaults(func=cmd_default_preset)
 
     bk = sub.add_parser("brand-kits")
     bk.add_argument("kit_id", nargs="?")
@@ -1177,7 +1194,7 @@ def build_parser() -> argparse.ArgumentParser:
     rn = sub.add_parser("render")
     rn.add_argument("project_id")
     rn.add_argument("--quality", default="delivery", choices=["draft", "standard", "delivery", "high"])
-    rn.add_argument("--fps", type=int, default=30)
+    rn.add_argument("--fps", type=float)
     rn.add_argument("--output-name", default="final.mp4")
     rn.add_argument("--soundtrack")
     rn.add_argument("--out-dir")

@@ -15,6 +15,16 @@ import m8
 
 
 class TestM8Cli(unittest.TestCase):
+    def test_compile_omits_implicit_brand_and_default_is_admin_only(self):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(m8, "_http_json", return_value={}) as http:
+            spec = Path(temp) / "spec.json"
+            spec.write_text('{"edit_preset":"custom"}', encoding="utf-8")
+            with mock.patch.dict(os.environ, {"M8_DEFAULT_BRAND_KIT":"legacy"}), mock.patch.object(m8, "ENV_FILE", Path(temp)/".env"):
+                self.assertEqual(m8.main(["compile", "demo", "--spec", str(spec)]), 0)
+                self.assertEqual(http.call_args.args[2]["spec"], {"edit_preset":"custom"})
+                self.assertEqual(m8.main(["default-preset", "custom", "--reason", "Teste"]), 0)
+                http.assert_called_with("PUT", "/v1/admin/default-edit-preset", {"default_edit_preset_id":"custom", "reason":"Teste"})
+
     def test_config_writes_projects_root_and_check_uses_env(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -162,7 +172,7 @@ class TestM8Cli(unittest.TestCase):
                     "/v1/projects/corte-x/render?async_job=true&batch_id=lote10",
                     {
                         "quality": "delivery",
-                        "fps": 30,
+                        "fps": None,
                         "gpu": True,
                         "output_name": "final.mp4",
                         "soundtrack_path": None,
