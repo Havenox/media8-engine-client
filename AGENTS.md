@@ -10,3 +10,7 @@
 6. **Lotes multi-projeto (10+ projetos):** dispare etapas pesadas (`transcribe`, `cutout`, `rea-analyze`, `render`, `qa`, `wave-cut`, `slice-broll`) com `--async --batch <lote>` e aguarde com `python m8.py batch-wait <lote>`. Nunca rode downloads/renders pesados síncronos concorrendo sem o scheduler do servidor.
 7. **Preservar `"locked": true`:** jamais passe `--overwrite-locked` em recompilações se houver cenas ajustadas manualmente no Studio, a menos que o usuário autorize explicitamente.
 8. **Nunca** execute `purge-total` sem confirmação explícita do usuário repetindo o slug exato do projeto.
+
+## Perfis versionados
+
+Selecione um `edit-preset` por projeto. O servidor seleciona inicialmente `media8-preset-v1` se o campo for omitido. Use `ref-profiles` para evidências e `Brand-Kit` para identidade e preferências por categoria. Vincule a revisão e o hash ao registrar um parecer visual.

@@ -124,3 +124,9 @@ A cozinha finaliza os vídeos, confere sozinha se o áudio ficou bom e se nenhum
   Confira se o PC forte está ligado e se os dois estão na mesma internet, e diga ao assistente: *"Roda o teste de conexão pra mim"*.
 
 *(Se algum dia quiser ver a cola dos comandos completos, eles ficam em [README.md](./README.md)).*
+
+## Aplicar um estilo de edição
+
+Consulte `m8.py edit-presets` e escolha `edit_preset` na spec. Se o cliente tiver identidade cadastrada, informe `brand_kit`. Use `overrides` para mudanças explícitas do projeto e informe `override_reason` ao alterar identidade de marca ou um campo travado.
+
+Para reaproveitar uma análise, consulte `m8.py ref-profiles ID --revision N --breakdown`. Se o recorte pedir revisão da máscara, inspecione as imagens e registre o parecer antes de repetir o recorte. Ao compilar, gere a folha com `m8.py visual-qa PROJETO --capture`.

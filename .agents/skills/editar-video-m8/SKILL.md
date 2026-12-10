@@ -23,7 +23,7 @@ Você controla o servidor **`media8-engine`** (`:8780`) usando **`python m8.py`*
    - **Quais projetos** entrarão na rodada (`slugs` sugeridos pelo `scan`);
    - **Identidade visual / Brand Kit:**
      - Rode `python m8.py brand-kits`. Se houver um kit aderente, use-o;
-     - Se o usuário quiser visual novo ou enviou referência visual, rode `m8.py rea-analyze <slug> --ref <ref>` (ou `ingest-url --intent rea_analyze`) + briefing do usuário e **salve um novo Brand Kit** com `m8.py brand-kit-save <novo-kit> ...`;
+     - Para um vídeo de referência, analise ou consulte o `ref-profile`. Use seu índice e breakdown para justificar overrides ou derivar um `edit-preset`. Crie um `Brand-Kit` com base no briefing e nos documentos de identidade do cliente.
    - **Modo de execução:**
      - **Padrão (`review`, 2 Macro-Fases):** preparar tudo e **parar no HyperFrames Studio (`:3010`)** para aprovação visual antes de renderizar;
      - **Piloto automático (`autopilot`):** somente se o usuário pedir explicitamente *"já renderiza tudo / sem parar"*.
@@ -111,3 +111,5 @@ Sempre que o usuário pedir ajustes depois de ver no Studio:
 ## Higiene & Pós-Entrega
 
 - **Nunca** chame `purge-total` automaticamente. Pergunte ao usuário após a entrega se deseja mover para `WARM` (`m8.py tier <slug> --to WARM`, liberando brutos do SSD e mantendo S3 RustFS) ou `COLD`.
+
+Consulte `skills-read ID@VERSÃO` antes de derivar um método com a técnica. Preserve o preset pai e fixe a versão da skill no registro derivado. Configure a marca via `identity_tokens` e `editorial_defaults` por categoria. Quando a máscara estiver pendente, inspecione overlay e frame original e registre o parecer antes de repetir o recorte. Use `visual-qa PROJETO --capture` após a compilação.

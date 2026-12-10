@@ -15,6 +15,22 @@ import m8
 
 
 class TestM8Cli(unittest.TestCase):
+    def test_profile_and_qa_commands_dispatch(self):
+        cases=[
+            (["edit-presets","base","--from-json",'{"id":"new"}'],"POST","/v1/library/edit-presets/base/derive"),
+            (["ref-profiles","ref-1","--revision","2","--breakdown"],"GET","/v1/library/ref-profiles/ref-1/2/breakdown"),
+            (["skills-read","demo@1.0.0"],"GET","/v1/library/skills/demo/1.0.0"),
+            (["skills-list"],"GET","/v1/library/skills"),
+            (["visual-qa","demo","--capture"],"POST","/v1/projects/demo/visual-qa/capture"),
+            (["brand-kit-save","new","--from-json",'{"identity_tokens":{"font":"Arial"}}'],"POST","/v1/library/brand-kits"),
+            (["brand-kit-evolve","new","--reason","Ajuste","--patch-json",'{"identity_tokens":{"font":"Arial"}}'],"PATCH","/v1/library/brand-kits/new"),
+        ]
+        with mock.patch.object(m8,"_http_json",return_value={}) as http, redirect_stdout(io.StringIO()):
+            for cli,method,path in cases:
+                with self.subTest(cli=cli):
+                    self.assertEqual(m8.main(cli),0)
+                    self.assertEqual(http.call_args.args[:2],(method,path))
+
     def test_seed_eight_pinned_snapshots_and_install(self):
         import base64, zipfile
         seed = m8.REPO_ROOT / "skill-packages/library-seed.json"

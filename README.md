@@ -65,3 +65,11 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 | `render <slug>` · `qa <slug>` | Suportam `--async --batch <id>` e `--out-dir`; baixa `final.mp4` para `<projeto>/prontos/`. |
 | `scheduler` · `jobs` · `job <id>` · `batch-wait <id>` | Monitora fila GPU/RAM, status de jobs e aguarda lotes multi-projeto. |
 | `storage` · `tier` · `hydrate-check` · `purge-total` | Ciclo de vida `HOT` (SSD) / `WARM` / `COLD` (S3) / remoção explícita. |
+
+## Perfis e QA visual
+
+`ref-profiles` consulta a análise do REA por publicação ou SHA-256. `edit-presets` lista, publica e deriva métodos. `media8-preset-v1` é o edit-preset selecionado inicialmente pela biblioteca. `default-preset` troca essa seleção com uma justificativa administrativa.
+
+`brand-kit-save` e `brand-kit-evolve` aceitam `identity_tokens` e `editorial_defaults`. `skills-list` e `skills-read ID@VERSÃO` consultam técnicas. `skills-install`, `skills-seed` e `default-preset` usam `M8_ADMIN_API_KEY`. Os oito pacotes do seed estão em [skill-packages/library-seed.json](skill-packages/library-seed.json).
+
+`visual-qa PROJETO --capture` gera a folha e `visual-qa PROJETO --verdict @parecer.json` grava a decisão. Em `render PROJETO --visual-qa-mode autopilot`, o servidor verifica a aprovação visual antes do render final.

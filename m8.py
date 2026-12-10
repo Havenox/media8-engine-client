@@ -710,6 +710,10 @@ def cmd_brand_kit_save(args: argparse.Namespace) -> int:
         raise ValueError("--from-json deve ser um objeto JSON.")
     body: dict[str, Any] = dict(spec)
     body["id"] = args.kit_id
+    if "identity_tokens" in body or "editorial_defaults" in body or body.get("type")=="Brand-Kit":
+        body={"type":"Brand-Kit","schema_version":1,"version":"1.0.0","identity_tokens":{},"editorial_defaults":{},**body}
+        _emit(_http_json("POST","/v1/library/brand-kits",body))
+        return 0
     body["name"] = args.display_name or body.get("name") or args.kit_id
     if args.base_kit is not None:
         body["inherits"] = args.base_kit
@@ -739,6 +743,9 @@ def cmd_brand_kit_evolve(args: argparse.Namespace) -> int:
         "reason": args.reason,
         "source_project": args.source_project,
     }
+    if "identity_tokens" in raw_patch or "editorial_defaults" in raw_patch:
+        _emit(_http_json("PATCH",f"/v1/library/brand-kits/{urllib.parse.quote(args.kit_id,safe='')}",raw_patch))
+        return 0
     colors = dict(raw_patch.get("colors") or {})
     fonts = dict(raw_patch.get("fonts") or {})
     rules = dict(raw_patch.get("rules") or {})
@@ -868,6 +875,54 @@ def cmd_skills_seed(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_profiles(args):
+    root="/v1/library/"+args.cmd
+    key=getattr(args,"key",None)
+    if key:
+        root+="/"+urllib.parse.quote(key,safe="")
+    if args.cmd=="ref-profiles":
+        if key:
+            if args.revision is None:
+                raise ValueError("Informe --revision")
+            root+="/"+str(args.revision)
+            if args.breakdown:
+                root+="/breakdown"
+            if args.pointer is not None:
+                root+="/evidence?"+urllib.parse.urlencode({"pointer":args.pointer})
+        else:
+            query={k:getattr(args,k) for k in ("platform","stable_id","sha256") if getattr(args,k)}
+            if query:
+                root+="?"+urllib.parse.urlencode(query)
+    file=getattr(args,"from_json",None)
+    if file:
+        _emit(_http_json("POST",root+"/derive" if key else root,_parse_json_arg(file)))
+    else:
+        _emit(_http_json("GET",root))
+    return 0
+
+
+def cmd_skills_catalog(args):
+    root="/v1/library/skills"
+    if args.cmd=="skills-read":
+        name,version=args.ref.split("@",1)
+        root+="/"+urllib.parse.quote(name,safe="")+"/"+urllib.parse.quote(version,safe="")
+        if args.reference:
+            root+="?"+urllib.parse.urlencode({"reference":args.reference})
+    _emit(_http_json("GET",root))
+    return 0
+
+
+def cmd_visual_qa(args):
+    root="/v1/projects/"+urllib.parse.quote(args.project_id,safe="")+"/visual-qa"
+    if args.verdict:
+        _emit(_http_json("POST",root+"/verdict",_parse_json_arg(args.verdict)))
+    elif args.capture:
+        _emit(_http_json("POST",root+"/capture",{}))
+    else:
+        _emit(_http_json("GET",root+"/artifacts"))
+    return 0
+
+
 def cmd_default_preset(args: argparse.Namespace) -> int:
     path = "/v1/admin/default-edit-preset"
     if args.preset_id:
@@ -895,6 +950,8 @@ def cmd_render(args: argparse.Namespace) -> int:
         "soundtrack_path": args.soundtrack,
         "run_qa": not args.no_qa,
     }
+    if args.visual_qa_mode != "review":
+        body["visual_qa_mode"]=args.visual_qa_mode
     res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render{_async_query(args)}", body)
     if res.get("job_id"):
         _emit(res)
@@ -1165,6 +1222,34 @@ def build_parser() -> argparse.ArgumentParser:
     _add_async_flags(co)
     co.set_defaults(func=cmd_cutout)
 
+    ep=sub.add_parser("edit-presets")
+    ep.add_argument("key",nargs="?")
+    ep.add_argument("--from-json")
+    ep.set_defaults(func=cmd_profiles)
+
+    ref=sub.add_parser("ref-profiles")
+    ref.add_argument("key",nargs="?")
+    ref.add_argument("--revision",type=int)
+    ref.add_argument("--platform")
+    ref.add_argument("--stable-id")
+    ref.add_argument("--sha256")
+    choice=ref.add_mutually_exclusive_group()
+    choice.add_argument("--breakdown",action="store_true")
+    choice.add_argument("--pointer")
+    ref.set_defaults(func=cmd_profiles)
+
+    sub.add_parser("skills-list").set_defaults(func=cmd_skills_catalog)
+    sr=sub.add_parser("skills-read")
+    sr.add_argument("ref")
+    sr.add_argument("--reference")
+    sr.set_defaults(func=cmd_skills_catalog)
+
+    vq=sub.add_parser("visual-qa")
+    vq.add_argument("project_id")
+    action=vq.add_mutually_exclusive_group()
+    action.add_argument("--capture",action="store_true")
+    action.add_argument("--verdict")
+    vq.set_defaults(func=cmd_visual_qa)
     sk = sub.add_parser("skills-install")
     source = sk.add_mutually_exclusive_group(required=True)
     source.add_argument("--path")
@@ -1250,6 +1335,7 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--output-name", default="final.mp4")
     rn.add_argument("--soundtrack")
     rn.add_argument("--out-dir")
+    rn.add_argument("--visual-qa-mode",choices=["review","autopilot"],default="review")
     rn.add_argument("--no-qa", action="store_true")
     rn.add_argument("--no-download", action="store_true")
     _add_async_flags(rn)
