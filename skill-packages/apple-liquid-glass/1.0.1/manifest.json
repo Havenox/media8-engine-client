@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "apple-liquid-glass",
+  "version": "1.0.1",
+  "summary": "Vidro com refração das bordas, brilho e contraste adaptativo.",
+  "tags": [
+    "runtime"
+  ],
+  "origin": {
+    "license": "MIT",
+    "author": "Media8"
+  },
+  "render_profile": "dom-2d",
+  "host_scripts_policy": "disabled",
+  "instructions": "SKILL.md",
+  "bridge": "m8-bridge.md",
+  "inputs_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "runtime_files": [
+    {
+      "path": "runtime/liquid-glass.js",
+      "sha256": "5276cb5540c6e333a545f96f35de5d0db65ac6903e38cd7ddc2022a37927d823"
+    }
+  ],
+  "references": [
+    "references/optica.md"
+  ],
+  "examples": [
+    "examples/demo/index.html"
+  ]
+}

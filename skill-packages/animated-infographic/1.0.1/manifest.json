@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "animated-infographic",
+  "version": "1.0.1",
+  "summary": "Barras, contadores e infográficos em HTML e SVG.",
+  "tags": [
+    "motion"
+  ],
+  "origin": {
+    "license": "MIT",
+    "git": "https://github.com/iart-ai/motion-skills.git",
+    "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+    "subset": [
+      "skills/animated-infographic/SKILL.md"
+    ]
+  },
+  "render_profile": "dom-2d",
+  "host_scripts_policy": "disabled",
+  "instructions": "SKILL.md",
+  "bridge": "m8-bridge.md",
+  "inputs_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "runtime_files": [
+    {
+      "path": "runtime/scene.js",
+      "sha256": "be4a1fd821826e4d3841af8a53ba35ff14f15fa855388cd4831916b954f206ce"
+    }
+  ],
+  "references": [
+    "references/animated-infographic.md"
+  ],
+  "examples": [
+    "examples/demo/index.html"
+  ]
+}

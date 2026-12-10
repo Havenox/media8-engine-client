@@ -3,9 +3,9 @@
   "packages": [
     {
       "id": "animation-principles",
-      "version": "1.0.0",
-      "path": "animation-principles/1.0.0",
-      "snapshot_sha256": "aaf4167a972f749fb4beefeb22cfa02878b34d3f965a2a8122dd86c45440e5de",
+      "version": "1.0.1",
+      "path": "animation-principles/1.0.1",
+      "snapshot_sha256": "43c105503a1e60800c6e76ea3c0ebae4ca834300d8e89514701fc64f8e9db4df",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/iart-ai/motion-skills.git",
@@ -18,9 +18,9 @@
     },
     {
       "id": "motion-art-direction",
-      "version": "1.0.0",
-      "path": "motion-art-direction/1.0.0",
-      "snapshot_sha256": "9154e305f51f21a02d26bfa400043fcc361d31713b419cb0d49a7272cdb8f3cc",
+      "version": "1.0.1",
+      "path": "motion-art-direction/1.0.1",
+      "snapshot_sha256": "4c1d3c53eaddd9b0b5238477d9edba48447b1e4abf9f77e1c03ea1e0fb9034ba",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/iart-ai/motion-skills.git",
@@ -33,9 +33,9 @@
     },
     {
       "id": "beat-sync-editing",
-      "version": "1.0.0",
-      "path": "beat-sync-editing/1.0.0",
-      "snapshot_sha256": "e3032b27dd7804a5a562dc5a55fd2b79547534d02208152f02f81504fa8c0b2e",
+      "version": "1.0.1",
+      "path": "beat-sync-editing/1.0.1",
+      "snapshot_sha256": "06c9cd6bf39363f51f0f8816d428c08613034945717462dd7b5b14eea7d04ad1",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/iart-ai/motion-skills.git",
@@ -48,9 +48,9 @@
     },
     {
       "id": "motion-broll",
-      "version": "1.0.0",
-      "path": "motion-broll/1.0.0",
-      "snapshot_sha256": "25629d850008f46d3a68b38528db3e74cc18a5abf2f348ba590e7dadebe98f94",
+      "version": "1.0.1",
+      "path": "motion-broll/1.0.1",
+      "snapshot_sha256": "b4991f81ac514d8cf3ff4640e8ce968dc2682dabf9f45d262f9f311028a2d686",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/Barty-Bart/motion-graphics.git",
@@ -63,9 +63,9 @@
     },
     {
       "id": "explainer-high-energy",
-      "version": "1.0.0",
-      "path": "explainer-high-energy/1.0.0",
-      "snapshot_sha256": "354dd2404b5140d4472d4a774e6a9afcb2f3ded75339c4011b6eb6cac0e6841e",
+      "version": "1.0.1",
+      "path": "explainer-high-energy/1.0.1",
+      "snapshot_sha256": "e3e3a8b23693233d8ce37f3034e82a77910be1b525768ac8356d950cb7c77abe",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/Barty-Bart/motion-graphics.git",
@@ -78,9 +78,9 @@
     },
     {
       "id": "animated-infographic",
-      "version": "1.0.0",
-      "path": "animated-infographic/1.0.0",
-      "snapshot_sha256": "065d58982ea9d332ffb64b93f0035cf0566d47da77f05c16f75a8b0dfbff9220",
+      "version": "1.0.1",
+      "path": "animated-infographic/1.0.1",
+      "snapshot_sha256": "a5bcca97685fc4ffd3197a438ebc34de2bcab3bf376e7a5f98768b21067c552d",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/iart-ai/motion-skills.git",
@@ -93,9 +93,9 @@
     },
     {
       "id": "apple-liquid-glass",
-      "version": "1.0.0",
-      "path": "apple-liquid-glass/1.0.0",
-      "snapshot_sha256": "136c23b576dfb9ad5a1573b6dc005166a2053a83173ef9d70408fb017877db32",
+      "version": "1.0.1",
+      "path": "apple-liquid-glass/1.0.1",
+      "snapshot_sha256": "394c60fd8b347561018164a8e2c7f43ec5e084e93218322a953e6b9b3ea9b935",
       "origin": {
         "license": "MIT",
         "author": "Media8"
@@ -104,9 +104,9 @@
     },
     {
       "id": "threejs-scene-motion",
-      "version": "1.0.0",
-      "path": "threejs-scene-motion/1.0.0",
-      "snapshot_sha256": "67791fd1e565348cfb8926dd6e54e1d341b71f9afd979fbea2ac2c05e45c1598",
+      "version": "1.0.1",
+      "path": "threejs-scene-motion/1.0.1",
+      "snapshot_sha256": "11b9c85cb515e78754fd6fc8ac18a293581ba7c86cbcb12caca50d23d4ca4ee7",
       "origin": {
         "license": "MIT",
         "git": "https://github.com/cloudai-x/threejs-skills.git",

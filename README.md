@@ -70,6 +70,8 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 
 `ref-profiles` consulta a análise do REA por publicação ou SHA-256. `edit-presets` lista, publica e deriva métodos. `media8-preset-v1` é o edit-preset selecionado inicialmente pela biblioteca. `default-preset` troca essa seleção com uma justificativa administrativa.
 
-`brand-kit-save` e `brand-kit-evolve` aceitam `identity_tokens` e `editorial_defaults`. `skills-list` e `skills-read ID@VERSÃO` consultam técnicas. `skills-install`, `skills-seed` e `default-preset` usam `M8_ADMIN_API_KEY`. Os oito pacotes do seed estão em [skill-packages/library-seed.json](skill-packages/library-seed.json).
+`brand-kit-save` e `brand-kit-evolve` aceitam `identity_tokens` e `editorial_defaults`. `skills-list` e `skills-read ID@VERSÃO` consultam técnicas. `skills-install`, `skills-seed` e `default-preset` usam `M8_ADMIN_API_KEY`. O [seed atual](skill-packages/library-seed.json) publica as oito revisões editoriais 1.0.1. Em uma instalação vazia, execute primeiro `python m8.py skills-seed --manifest skill-packages/library-seed-1.0.0.json` para garantir as [versões de compatibilidade](skill-packages/library-seed-1.0.0.json), incluindo o runtime fixado pelo módulo Liquid Glass. Em seguida, execute `python m8.py skills-seed`.
 
 `visual-qa PROJETO --capture` gera a folha e `visual-qa PROJETO --verdict @parecer.json` grava a decisão. Em `render PROJETO --visual-qa-mode autopilot`, o servidor verifica a aprovação visual antes do render final.
+
+[Playbook do agente](.agents/skills/editar-video-m8/SKILL.md) · [Campos e exemplos](.agents/skills/editar-video-m8/references/spec-schema.md)

@@ -115,7 +115,7 @@ A cozinha finaliza os vídeos, confere sozinha se o áudio ficou bom e se nenhum
 # PARTE 5 — Dúvidas rápidas ("E se...?")
 
 - **Se eu mandar 10 projetos de uma vez, vai travar o computador?**
-  Não! A cozinha tem uma fila inteligente. O que é leve ela faz vários ao mesmo tempo; o que é pesado ela faz um de cada vez na fila; e na hora de gerar o vídeo final ela consegue fazer **2 ao mesmo tempo** sem travar nada.
+  A fila admite até dois renders leves em paralelo e um render WebGL pesado por vez. Os vídeos são processados no servidor Media8.
 - **Ele apaga meus vídeos originais do meu computador?**
   **Nunca.** Tudo o que está no seu PC continua intacto. Ele só apaga alguma coisa no servidor se você mandar explicitamente e confirmar o nome do projeto.
 - **Posso mandar um vídeo direto por link (Instagram, YouTube, TikTok) sem baixar no meu PC?**
@@ -130,3 +130,5 @@ A cozinha finaliza os vídeos, confere sozinha se o áudio ficou bom e se nenhum
 Consulte `m8.py edit-presets` e escolha `edit_preset` na spec. Se o cliente tiver identidade cadastrada, informe `brand_kit`. Use `overrides` para mudanças explícitas do projeto e informe `override_reason` ao alterar identidade de marca ou um campo travado.
 
 Para reaproveitar uma análise, consulte `m8.py ref-profiles ID --revision N --breakdown`. Se o recorte pedir revisão da máscara, inspecione as imagens e registre o parecer antes de repetir o recorte. Ao compilar, gere a folha com `m8.py visual-qa PROJETO --capture`.
+
+Para uma técnica específica, use `python m8.py skills-list` e consulte só o manual pertinente com `python m8.py skills-read ID@1.0.1`. O [playbook do agente](.agents/skills/editar-video-m8/SKILL.md) detalha como posicionar efeitos na fala ou música e aprovar a revisão antes do Studio.
