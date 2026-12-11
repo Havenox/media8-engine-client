@@ -11,6 +11,12 @@ description: Edite vídeos individuais ou em lote na Media8 Engine pela CLI m8.p
 2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Use `ingest-url` para mídias fornecidas por link.
 3. O modo padrão é revisão no Studio antes do render. Use autopilot somente sob pedido explícito. Em lote, use `--async --batch <lote>` nos comandos pesados e `batch-wait <lote>` entre etapas dependentes. Um job HTTP concluído pode devolver `mask_review_required`. Confira o resultado.
 
+## Baixar listas sem edição
+
+Para pedidos de baixar e numerar uma lista, use `python m8.py download-batch --urls-file links.txt --out pasta`. Preserve a ordem de entrada. Use `--prefix`, `--pad` ou `--template` para o padrão de nomes solicitado. A CLI valida e retoma pelo mesmo destino.
+
+Aplique **GPU / CUDA / NVENC FIRST** nos encodes elegíveis. O gateway usa Full HD pelo lado menor e modo `fast` por padrão. Para compactar, use `--resolution 720p --mode light`. Só peça `4k` ou `source` quando o usuário solicitar. Use `edit` para mídia de timeline. Deixe o downloader decidir entre remux e encode. Se uma operação futura exigir FFmpeg local, teste NVENC primeiro e registre o motivo antes de recorrer à CPU.
+
 ## Decidir os três perfis
 
 | O briefing pede | Ação |

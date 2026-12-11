@@ -75,3 +75,17 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 `visual-qa PROJETO --capture` gera a folha e `visual-qa PROJETO --verdict @parecer.json` grava a decisão. Em `render PROJETO --visual-qa-mode autopilot`, o servidor verifica a aprovação visual antes do render final.
 
 [Playbook do agente](.agents/skills/editar-video-m8/SKILL.md) · [Campos e exemplos](.agents/skills/editar-video-m8/references/spec-schema.md)
+
+## Download de episódios em lote
+
+Use o downloader pelo gateway. A posição de cada URL define o nome antes de abrir as transferências. O lote grava em `.part`, valida com `ffprobe` e só então publica o MP4. A retomada verifica os arquivos existentes. Preserve a lista e a pasta da execução original ao retomar.
+
+```powershell
+python m8.py download-batch --urls-file links.txt --out episodios --prefix ep-
+python m8.py download-batch --urls-file links.json --out leves --resolution 720p --mode light
+python m8.py download-batch --urls-file links.txt --out masters --resolution 4k --template "{index:02d}-{slug}.mp4"
+```
+
+O padrão é Full HD pelo lado menor e modo `fast`. Use `light` para reduzir tamanho e resolução, `edit` para entregar H.264/AAC com taxa de quadros constante e `source` para preservar a resolução da origem. O encode elegível roda no servidor com NVENC primeiro, usando CPU só após falha explícita. O cliente não recodifica o lote localmente.
+
+O padrão é três transferências globais e até duas do Instagram. Em `429`, o cliente aguarda a indicação do servidor, aplica backoff e limita temporariamente a origem a uma transferência. O resumo aparece no terminal e a saída JSON guarda duração, fases, tamanhos, itens pendentes e encoders usados.

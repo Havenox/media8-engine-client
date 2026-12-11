@@ -21,6 +21,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from download_batch import download_one, run_batch
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent
@@ -1020,6 +1022,10 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
     }
     if args.max_height is not None:
         body["max_height"] = args.max_height
+    if args.resolution is not None:
+        body["max_resolution"] = args.resolution
+    if args.mode is not None:
+        body["normalize_mode"] = args.mode
 
     if args.intent != "return":
         _emit(_http_json("POST", f"/v1/ingest-url{_async_query(args)}", body, timeout=1800))
@@ -1036,51 +1042,21 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
             fname = f"{Path(fname).stem}.mp4"
         dest = (base_dir / fname).resolve()
 
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(f"{dest.name}.part")
-    url = f"{_base_url()}/v1/ingest-url"
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", **_auth_headers()},
-        method="POST",
-    )
-    h = hashlib.sha256()
-    total = 0
     try:
-        with urllib.request.urlopen(req, timeout=1800) as resp:
-            with part.open("wb") as out:
-                while True:
-                    chunk = resp.read(CHUNK_SIZE)
-                    if not chunk:
-                        break
-                    total += len(chunk)
-                    h.update(chunk)
-                    out.write(chunk)
-            expected_sha = (resp.headers.get("X-Media-Sha256") or "").strip().lower()
-            actual_sha = h.hexdigest()
-            if expected_sha and actual_sha != expected_sha:
-                raise RuntimeError(f"SHA-256 divergente no retorno: esperado {expected_sha}, recebido {actual_sha}")
-            part.replace(dest)
-            _emit(
-                {
-                    "intent": "return",
-                    "local_file": str(dest),
-                    "size_bytes": total,
-                    "sha256": actual_sha,
-                    "platform": resp.headers.get("X-Source-Platform"),
-                    "duration": resp.headers.get("X-Media-Duration"),
-                    "auth_mode": resp.headers.get("X-Auth-Mode"),
-                }
-            )
-            return 0
+        _emit(download_one(f"{_base_url()}/v1/ingest-url", _auth_headers(), body, dest))
+        return 0
     except urllib.error.HTTPError as exc:
-        part.unlink(missing_ok=True)
-        err = exc.read().decode("utf-8", errors="replace")
+        with exc:
+            err = exc.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"HTTP {exc.code} em /v1/ingest-url: {err}") from exc
-    except Exception:
-        part.unlink(missing_ok=True)
-        raise
+
+
+def cmd_download_batch(args: argparse.Namespace) -> int:
+    if not 1 <= args.concurrency <= 8 or not 1 <= args.pad <= 9:
+        raise ValueError("Use concorrência entre 1 e 8 e pad entre 1 e 9.")
+    report = run_batch(args, f"{_base_url()}/v1/ingest-url", _auth_headers())
+    _emit(report)
+    return int(bool(report["failed"]))
 
 
 def _add_async_flags(p: argparse.ArgumentParser) -> None:
@@ -1381,11 +1357,27 @@ def build_parser() -> argparse.ArgumentParser:
     iu.add_argument("--subdir", default="")
     iu.add_argument("--out")
     iu.add_argument("--lang", default="en", choices=["en", "zh"])
-    iu.add_argument("--max-height", type=int)
+    res = iu.add_mutually_exclusive_group()
+    res.add_argument("--max-height", type=int)
+    res.add_argument("--resolution", choices=["1080p", "720p", "4k", "2160p", "source"])
+    iu.add_argument("--mode", choices=["fast", "light", "edit"])
     iu.add_argument("--overwrite", action="store_true")
     iu.add_argument("--no-prepare-broll", action="store_true")
     _add_async_flags(iu)
     iu.set_defaults(func=cmd_ingest_url)
+
+    batch = sub.add_parser("download-batch", help="Baixa uma lista numerada de vídeos com retomada.")
+    batch.add_argument("urls", nargs="*")
+    batch.add_argument("--urls-file", type=Path)
+    batch.add_argument("--out", required=True, type=Path)
+    batch.add_argument("--prefix", default="ep")
+    batch.add_argument("--pad", type=int, default=2)
+    batch.add_argument("--template")
+    batch.add_argument("--resolution", choices=["1080p", "720p", "4k", "2160p", "source"])
+    batch.add_argument("--mode", choices=["fast", "light", "edit"], default="fast")
+    batch.add_argument("--concurrency", type=int, default=3)
+    batch.add_argument("--resume", action=argparse.BooleanOptionalAction, default=True)
+    batch.set_defaults(func=cmd_download_batch)
 
     return p
 

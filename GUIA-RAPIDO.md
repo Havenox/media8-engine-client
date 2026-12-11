@@ -132,3 +132,7 @@ Consulte `m8.py edit-presets` e escolha `edit_preset` na spec. Se o cliente tive
 Para reaproveitar uma análise, consulte `m8.py ref-profiles ID --revision N --breakdown`. Se o recorte pedir revisão da máscara, inspecione as imagens e registre o parecer antes de repetir o recorte. Ao compilar, gere a folha com `m8.py visual-qa PROJETO --capture`.
 
 Para uma técnica específica, use `python m8.py skills-list` e consulte só o manual pertinente com `python m8.py skills-read ID@1.0.1`. O [playbook do agente](.agents/skills/editar-video-m8/SKILL.md) detalha como posicionar efeitos na fala ou música e aprovar a revisão antes do Studio.
+
+## Baixar uma lista de vídeos
+
+Use `python m8.py download-batch --urls-file links.txt --out episodios`. O padrão é Full HD. Para arquivos mais leves, acrescente `--resolution 720p --mode light`. Peça `--resolution 4k` explicitamente para baixar até 4K. Se o lote parar, repita o mesmo comando com a mesma lista. [Exemplos e opções](README.md#download-de-episódios-em-lote)
