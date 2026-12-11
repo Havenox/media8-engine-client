@@ -5,6 +5,19 @@ description: Edite vídeos individuais ou em lote na Media8 Engine pela CLI m8.p
 
 # Editar vídeo no Media8
 
+## Escopo do pedido e aprovação
+
+Em workspaces e projetos da Media8, aplique as regras deste repositório e da skill `editar-video-m8` antes do modo automático da skill genérica `editor-video`.
+
+1. **Investigar ou diagnosticar.** Trabalhe em leitura. Entregue o diagnóstico e aguarde a decisão do editor. Preserve a receita e o HTML, sem compilar ou renderizar.
+2. **Editar, corrigir ou ajustar.** Atualize a receita, use `scene-compile` para recompilar, rode Visual QA e entregue o link do HyperFrames Studio com a revisão e o `composition_hash`. Pare até o editor se pronunciar. As edições passam pela receita e pelo compilador.
+3. **Aprovar após revisão.** Quando o editor disser “aprovado, pode renderizar”, registre a nota do aval com `m8_project_approve` ou `m8.py approve <slug> --hash <hash-revisado> --note "Aval do editor"` e só então execute o render `delivery`. Reconheça alertas de QA explícitos com `--acknowledge-qa-warnings` apenas quando o editor os aceitar.
+4. **Editar e renderizar no mesmo pedido.** Com autorização explícita do editor no prompt inicial, use `visual_qa_mode=autopilot`, `autopilot_authorized=true` e `authorization_note` registrando o aval. Conclua Visual QA para o hash atual antes de renderizar.
+
+## Atualizar o cliente
+
+Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto. Quando o JSON retornar `reload_skills: true`, releia `SKILL.md` antes de executar a próxima ação.
+
 ## Descobrir projeto e modo
 
 1. Rode `python m8.py check`. Use `scan` para a raiz configurada ou `scan <pasta> --single` para uma pasta indicada. Confirme o slug quando houver mais de um candidato.
@@ -53,6 +66,6 @@ A configuração efetiva parte de **um** `edit-preset`. O `Brand-Kit` aplica `id
 
 ## Renderizar e entregar
 
-- Use `render <slug> --quality delivery` após a aprovação ou sob autopilot autorizado. Em autopilot use `--visual-qa-mode autopilot`; pendências sem aprovação bloqueiam a entrega automática.
+- Use `render <slug> --quality delivery` após a aprovação ou sob autopilot autorizado. Em autopilot use `--visual-qa-mode autopilot --autopilot-authorized --authorization-note ...`; pendências sem aprovação bloqueiam a entrega automática.
 - Aguarde o job, inspecione a QA técnica e baixe `renders/final.mp4` para `prontos/` ou a pasta indicada. A QA técnica de exportação complementa a QA visual da composição.
 - Arquive via `tier` se solicitado. `purge-total` exige confirmação explícita e slug exato.
