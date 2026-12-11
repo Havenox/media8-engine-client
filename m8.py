@@ -31,7 +31,8 @@ CACHE_DIR = REPO_ROOT / ".cache"
 DEFAULT_URL = "http://192.168.18.18:8780"
 DEFAULT_BRAND_KIT = ""
 CHUNK_SIZE = 1 << 20  # 1 MiB
-_MEDIA_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".wav", ".mp3", ".m4a", ".aac", ".flac"}
+_VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+_MEDIA_EXT = _VIDEO_EXT | {".wav", ".mp3", ".m4a", ".aac", ".flac"}
 _LINK_EXT = {".txt", ".url", ".md"}
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
@@ -819,14 +820,110 @@ def cmd_jobs(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cancel(args: argparse.Namespace) -> int:
+    _emit(_http_json("POST", f"/v1/jobs/{urllib.parse.quote(args.job_id, safe='')}/cancel"))
+    return 0
+
+
+def cmd_cancel_batch(args: argparse.Namespace) -> int:
+    _emit(_http_json("POST", f"/v1/batches/{urllib.parse.quote(args.batch_id, safe='')}/cancel"))
+    return 0
+
+
+def cmd_rea_series(args: argparse.Namespace) -> int:
+    body: dict[str, Any] = {"series_id": args.series_id}
+    if args.manifest:
+        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8-sig"))
+        if isinstance(manifest, list):
+            body["episodes"] = manifest
+        elif isinstance(manifest, dict):
+            body.update(manifest)
+        else:
+            raise ValueError("Manifesto deve ser uma lista ordenada ou um objeto com episodes")
+        body["series_id"] = args.series_id
+    elif args.folder:
+        if not args.project:
+            raise ValueError("--folder exige --project para enviar a mídia por streaming")
+        folder = Path(args.folder).expanduser().resolve()
+        videos = sorted(
+            (path for path in folder.iterdir() if path.is_file() and path.suffix.lower() in _VIDEO_EXT),
+            key=lambda path: [
+                (1, int(part)) if part.isdecimal() else (0, part.casefold())
+                for part in re.split(r"([0-9]+)", path.name)
+            ],
+        )
+        if not videos:
+            raise ValueError("Pasta sem vídeos reconhecidos")
+        body["episodes"] = [
+            {
+                "episode_id": f"ep-{index:04d}", "project_id": args.project,
+                "rel_path": f"inbox/references/series/{args.series_id}/{path.name}",
+            }
+            for index, path in enumerate(videos, start=1)
+        ]
+    elif not args.resume:
+        raise ValueError("Informe --manifest, --folder ou --resume")
+
+    episodes = body.get("episodes", [])
+    if args.sample is not None:
+        if not 1 <= args.sample <= len(episodes):
+            raise ValueError("--sample exige N entre 1 e o total de episódios do manifesto")
+        last = len(episodes) - 1
+        indices = [last // 2] if args.sample == 1 else [
+            round(index * last / (args.sample - 1)) for index in range(args.sample)
+        ]
+        body.update(coverage="sample", selected_episode_ids=[episodes[index]["episode_id"] for index in indices])
+    elif args.all:
+        body.update(coverage="all", selected_episode_ids=[])
+    if len(episodes) > 8 and "coverage" not in body:
+        raise ValueError("Séries com mais de 8 episódios exigem confirmação com --sample N ou --all")
+    if args.publish_partial:
+        body["publish_partial"] = True
+    if args.resume:
+        body["resume"] = True
+    if args.batch:
+        body["batch_id"] = args.batch
+    if args.folder:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}", args.series_id):
+            raise ValueError("--series-id inválido")
+        _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project, safe='')}/init")
+        selected = set(body.get("selected_episode_ids", []))
+        for path, episode in zip(videos, episodes, strict=True):
+            if not selected or episode["episode_id"] in selected:
+                uploaded = _stream_upload_raw(
+                    args.project, path, target="references", subdir=f"series/{args.series_id}", overwrite=False,
+                )
+                episode["rel_path"] = uploaded["rel_path"]
+                if uploaded.get("sha256"):
+                    episode["sha256"] = uploaded["sha256"]
+    _emit(_http_json("POST", "/v1/ref-profiles/series", body))
+    return 0
+
+
 def cmd_batch_wait(args: argparse.Namespace) -> int:
     deadline = time.monotonic() + args.timeout
     bid = urllib.parse.quote(args.batch_id)
+    last_progress = None
     while True:
         res = _http_json("GET", f"/v1/batches/{bid}", timeout=30)
         if res.get("done"):
             _emit(res)
-            return 0 if int(res.get("failed", 0)) == 0 else 1
+            return 0 if not (res.get("failed") or res.get("cancelled")) else 1
+        states = ("queued", "waiting_resource", "running", "cancelling", "completed", "failed", "cancelled")
+        progress = {
+            "batch_id": args.batch_id, **{state: res.get(state, 0) for state in states},
+            "active_jobs": [
+                {key: item.get(key) for key in ("job_id", "status", "wait_duration_sec", "run_duration_sec", "progress")}
+                for item in res.get("items", []) if item["status"] in states[:4]
+            ],
+        }
+        signature = (
+            tuple(progress[state] for state in states),
+            [(item["job_id"], item["status"], item["progress"]) for item in progress["active_jobs"]],
+        )
+        if not getattr(args, "quiet", False) and signature != last_progress:
+            print(json.dumps(progress, ensure_ascii=False), file=sys.stderr, flush=True)
+        last_progress = signature
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Timeout ({args.timeout}s) aguardando lote {args.batch_id!r}.")
         time.sleep(max(0.5, args.interval))
@@ -1166,6 +1263,20 @@ def build_parser() -> argparse.ArgumentParser:
     _add_async_flags(ra)
     ra.set_defaults(func=cmd_rea_analyze)
 
+    rs = sub.add_parser("rea-series", help="Gera um ref-profile para uma série ordenada")
+    rs.add_argument("--series-id", required=True)
+    inputs = rs.add_mutually_exclusive_group()
+    inputs.add_argument("--manifest", help="Arquivo JSON com episódios em ordem")
+    inputs.add_argument("--folder", help="Pasta local com episódios numerados")
+    rs.add_argument("--project", help="Projeto para envio da pasta ao servidor")
+    coverage = rs.add_mutually_exclusive_group()
+    coverage.add_argument("--all", action="store_true")
+    coverage.add_argument("--sample", type=int, metavar="N")
+    rs.add_argument("--resume", action="store_true")
+    rs.add_argument("--publish-partial", action="store_true")
+    rs.add_argument("--batch")
+    rs.set_defaults(func=cmd_rea_series)
+
     cs = sub.add_parser("contact-sheet")
     cs.add_argument("project_id")
     cs.add_argument("--no-download", action="store_true")
@@ -1289,10 +1400,19 @@ def build_parser() -> argparse.ArgumentParser:
     jbs.add_argument("--limit", type=int, default=50)
     jbs.set_defaults(func=cmd_jobs)
 
+    cancel = sub.add_parser("cancel")
+    cancel.add_argument("job_id")
+    cancel.set_defaults(func=cmd_cancel)
+
+    cancel_batch = sub.add_parser("cancel-batch")
+    cancel_batch.add_argument("batch_id")
+    cancel_batch.set_defaults(func=cmd_cancel_batch)
+
     bw = sub.add_parser("batch-wait")
     bw.add_argument("batch_id")
     bw.add_argument("--interval", type=float, default=2.0)
     bw.add_argument("--timeout", type=float, default=1800.0)
+    bw.add_argument("--quiet", action="store_true")
     bw.set_defaults(func=cmd_batch_wait)
 
     sx = sub.add_parser("sfx-types")
