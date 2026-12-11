@@ -25,6 +25,8 @@ from pathlib import Path
 from download_batch import download_one, run_batch
 from typing import Any
 
+import m8_update
+
 REPO_ROOT = Path(__file__).resolve().parent
 ENV_FILE = REPO_ROOT / ".env"
 CACHE_DIR = REPO_ROOT / ".cache"
@@ -64,6 +66,8 @@ def _write_env_dict(data: dict[str, str]) -> None:
         f"M8_EXPORTS_ROOT={data.get('M8_EXPORTS_ROOT', '')}",
         f"M8_DEFAULT_BRAND_KIT={data.get('M8_DEFAULT_BRAND_KIT', '')}",
     ]
+    if data.get("M8_AUTO_UPDATE"):
+        lines.append(f"M8_AUTO_UPDATE={data['M8_AUTO_UPDATE']}")
     if data.get("M8_INPUT_DIR"):
         lines.append(f"M8_INPUT_DIR={data['M8_INPUT_DIR']}")
     if data.get("M8_OUTPUT_DIR"):
@@ -144,6 +148,16 @@ def _auth_headers() -> dict[str, str]:
     return {"X-API-Key": key} if key else {}
 
 
+class EngineHTTPError(RuntimeError):
+    def __init__(self, status_code, path, response):
+        super().__init__(f"HTTP {status_code} em {path}: {response}")
+        self.status_code = status_code
+        try:
+            self.detail = json.loads(response).get("detail")
+        except (ValueError, AttributeError):
+            self.detail = None
+
+
 def _http_json(method: str, path: str, body: dict[str, Any] | None = None, timeout: int = 1800) -> dict[str, Any]:
     url = f"{_base_url()}{path}"
     data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -162,7 +176,7 @@ def _http_json(method: str, path: str, body: dict[str, Any] | None = None, timeo
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         err = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {exc.code} em {path}: {err}") from exc
+        raise EngineHTTPError(exc.code, path, err) from exc
 
 
 def _sha256_file(path: Path) -> str:
@@ -321,18 +335,54 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_check(_args: argparse.Namespace) -> int:
-    health = _http_json("GET", "/health", timeout=15)
-    sats = _http_json("GET", "/v1/satellites", timeout=15)
+def cmd_update(_args: argparse.Namespace) -> int:
+    blocked = m8_update.workspace_status(REPO_ROOT)
+    if blocked:
+        _emit({"status": blocked, "updated": False, "reload_skills": False})
+        return 1
     try:
-        sched = _http_json("GET", "/v1/scheduler", timeout=10)
+        health = _http_json("GET", "/health", timeout=4)
+    except (RuntimeError, OSError):
+        health = {}
+    result = m8_update.update(REPO_ROOT, health)
+    _emit(result)
+    return 0 if result["status"] in ("up_to_date", "updated") else 1
+
+
+def cmd_check(_args: argparse.Namespace) -> int:
+    try:
+        health = _http_json("GET", "/health", timeout=4)
+    except (RuntimeError, OSError):
+        health = {}
+    installed = m8_update.local_version(REPO_ROOT)
+    versions = {
+        "client_version": installed["version"], "engine_version": health.get("engine_version"),
+        "min_server_version": installed["min_server_version"], "min_client_version": health.get("min_client_version"),
+        "compatible": m8_update.compatible(installed, health),
+    }
+    mode = os.environ.get("M8_AUTO_UPDATE", "notify").strip().lower()
+    if mode not in ("off", "notify", "on"):
+        raise ValueError("M8_AUTO_UPDATE aceita off, notify ou on")
+    if mode != "off":
+        candidate = m8_update.inspect(REPO_ROOT, health, timeout=4, cache_key=_base_url())
+        update = candidate
+        if mode == "on" and candidate["status"] == "update_available":
+            update = m8_update.update(REPO_ROOT, health, inspected=candidate)
+        versions.update(update)
+    try:
+        sats = _http_json("GET", "/v1/satellites", timeout=4) if health else {}
+    except (RuntimeError, OSError):
+        sats = {}
+    try:
+        sched = _http_json("GET", "/v1/scheduler", timeout=4) if health else {}
     except Exception:
         sched = {}
     proj_root = _projects_root()
     exp_root = _exports_root()
-    all_sats_ok = all(bool(v.get("reachable")) for v in sats.values()) if isinstance(sats, dict) else False
+    all_sats_ok = bool(sats) and all(bool(v.get("reachable")) for v in sats.values()) if isinstance(sats, dict) else False
     _emit(
         {
+            **versions,
             "ok": health.get("status") == "ok" and all_sats_ok,
             "url": _base_url(),
             "curl": _curl_bin() or "",
@@ -1040,6 +1090,25 @@ def cmd_compile(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_approve(args: argparse.Namespace) -> int:
+    route = f"/v1/projects/{urllib.parse.quote(args.project_id, safe='')}/approve"
+    if not args.note.strip():
+        raise ValueError("Informe o aval explícito do editor em --note")
+    reviewed = args.hash or _http_json("GET", route)["composition_hash"]
+    body = {
+        "composition_hash": reviewed, "approval_note": args.note, "approved_by": args.approved_by,
+        "acknowledge_qa_warnings": args.acknowledge_qa_warnings,
+    }
+    try:
+        _emit(_http_json("POST", route, body))
+    except EngineHTTPError as exc:
+        if exc.status_code != 409 or not isinstance(exc.detail, dict):
+            raise
+        _emit({"status_code": 409, **exc.detail})
+        return 1
+    return 0
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     body = {
         "quality": args.quality,
@@ -1051,7 +1120,17 @@ def cmd_render(args: argparse.Namespace) -> int:
     }
     if args.visual_qa_mode != "review":
         body["visual_qa_mode"]=args.visual_qa_mode
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render{_async_query(args)}", body)
+    if getattr(args, "autopilot_authorized", False):
+        body["autopilot_authorized"] = True
+    if getattr(args, "authorization_note", None):
+        body["authorization_note"] = args.authorization_note
+    try:
+        res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render{_async_query(args)}", body)
+    except EngineHTTPError as exc:
+        if exc.status_code != 409 or not isinstance(exc.detail, dict):
+            raise
+        _emit({"status_code": 409, **exc.detail})
+        return 1
     if res.get("job_id"):
         _emit(res)
         return 0
@@ -1431,6 +1510,16 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--output-name", default="final.mp4")
     rn.add_argument("--soundtrack")
     rn.add_argument("--out-dir")
+    approve = sub.add_parser("approve")
+    approve.add_argument("project_id")
+    approve.add_argument("--hash", help="SHA-256 da composição revisada pelo editor")
+    approve.add_argument("--note", required=True)
+    approve.add_argument("--approved-by", default="editor")
+    approve.add_argument("--acknowledge-qa-warnings", action="store_true")
+    approve.set_defaults(func=cmd_approve)
+    sub.add_parser("update").set_defaults(func=cmd_update)
+    rn.add_argument("--autopilot-authorized", action="store_true")
+    rn.add_argument("--authorization-note")
     rn.add_argument("--visual-qa-mode",choices=["review","autopilot"],default="review")
     rn.add_argument("--no-qa", action="store_true")
     rn.add_argument("--no-download", action="store_true")
