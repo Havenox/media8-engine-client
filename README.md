@@ -89,3 +89,9 @@ python m8.py download-batch --urls-file links.txt --out masters --resolution 4k 
 O padrão é Full HD pelo lado menor e modo `fast`. Use `light` para reduzir tamanho e resolução, `edit` para entregar H.264/AAC com taxa de quadros constante e `source` para preservar a resolução da origem. O encode elegível roda no servidor com NVENC primeiro, usando CPU só após falha explícita. O cliente não recodifica o lote localmente.
 
 O padrão é três transferências globais e até duas do Instagram. Em `429`, o cliente aguarda a indicação do servidor, aplica backoff e limita temporariamente a origem a uma transferência. O resumo aparece no terminal e a saída JSON guarda duração, fases, tamanhos, itens pendentes e encoders usados.
+
+## Engenharia reversa de séries
+
+- Quando o usuário fornecer vários vídeos da mesma série ou estilo, use `m8_rea_analyze_series` ou `python m8.py rea-series` para obter um único `ref-profile` consolidado. Para mais de 8 episódios, proponha e confirme antes de iniciar uma amostra estratificada de 6 a 10 episódios do início, meio e fim ou a série completa.
+- Declare `rea_coverage: N/M` em todo dossiê, resumo ou entrega que use REA. Informe separadamente os episódios examinados por transcrição ou por quadros. Identifique análises parciais ou por amostra explicitamente.
+- A primeira resposta contém o identificador do job e do lote. Acompanhe com `m8.py batch-wait <batch_id>`. Use `m8.py cancel <job_id>` ou `m8.py cancel-batch <batch_id>` quando o usuário pedir a interrupção. Use `rea-series --series-id <id> --resume` para retomar com reaproveitamento das evidências.

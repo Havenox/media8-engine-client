@@ -30,6 +30,12 @@ A configuração efetiva parte de **um** `edit-preset`. O `Brand-Kit` aplica `id
 
 **Referência por URL.** Consulte `m8_ref_profiles_list(platform, stable_id)` se conhecer o identificador da publicação. Caso contrário, use `m8_ingest_url` / `ingest-url "URL" --project <slug> --intent rea_analyze`. O servidor identifica a publicação, a variante e a compatibilidade da análise. **Referência por arquivo.** Consulte por SHA-256 se conhecido ou use `m8_rea_analyze_reference` / `rea-analyze <slug> --ref inbox/references/ref.mp4`. Leia o índice com `m8_ref_profile_read(profile_id, revision)`; peça o breakdown completo com `pointer=""` ou recupere só o trecho necessário por JSON Pointer. Os eventos de sincronização são da mídia alvo.
 
+## Engenharia reversa de séries
+
+- Quando o usuário fornecer vários vídeos da mesma série ou estilo, use `m8_rea_analyze_series` ou `python m8.py rea-series` para obter um único `ref-profile` consolidado. Para mais de 8 episódios, proponha e confirme antes de iniciar uma amostra estratificada de 6 a 10 episódios do início, meio e fim ou a série completa.
+- Declare `rea_coverage: N/M` em todo dossiê, resumo ou entrega que use REA. Informe separadamente os episódios examinados por transcrição ou por quadros. Identifique análises parciais ou por amostra explicitamente.
+- A primeira resposta contém o identificador do job e do lote. Acompanhe com `m8.py batch-wait <batch_id>`. Use `m8.py cancel <job_id>` ou `m8.py cancel-batch <batch_id>` quando o usuário pedir a interrupção. Use `rea-series --series-id <id> --resume` para retomar com reaproveitamento das evidências.
+
 ## Preparar e compilar
 
 - Avalie o áudio com `noise-check`. Se houver EDL, aplique `wave-cut --edl edl.json`. Use `transcribe` e `words` para localizar palavras na timeline. Para B-roll, inspecione `contact-sheet` e use `slice-broll` sobre um trecho coerente com a fala.

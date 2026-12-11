@@ -136,3 +136,9 @@ Para uma técnica específica, use `python m8.py skills-list` e consulte só o m
 ## Baixar uma lista de vídeos
 
 Use `python m8.py download-batch --urls-file links.txt --out episodios`. O padrão é Full HD. Para arquivos mais leves, acrescente `--resolution 720p --mode light`. Peça `--resolution 4k` explicitamente para baixar até 4K. Se o lote parar, repita o mesmo comando com a mesma lista. [Exemplos e opções](README.md#download-de-episódios-em-lote)
+
+## Engenharia reversa de séries
+
+- Quando o usuário fornecer vários vídeos da mesma série ou estilo, use `m8_rea_analyze_series` ou `python m8.py rea-series` para obter um único `ref-profile` consolidado. Para mais de 8 episódios, proponha e confirme antes de iniciar uma amostra estratificada de 6 a 10 episódios do início, meio e fim ou a série completa.
+- Declare `rea_coverage: N/M` em todo dossiê, resumo ou entrega que use REA. Informe separadamente os episódios examinados por transcrição ou por quadros. Identifique análises parciais ou por amostra explicitamente.
+- A primeira resposta contém o identificador do job e do lote. Acompanhe com `m8.py batch-wait <batch_id>`. Use `m8.py cancel <job_id>` ou `m8.py cancel-batch <batch_id>` quando o usuário pedir a interrupção. Use `rea-series --series-id <id> --resume` para retomar com reaproveitamento das evidências.
