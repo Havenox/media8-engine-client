@@ -45,3 +45,5 @@ O comando `upload-project` consulta o preflight por SHA-256 antes de enviar cada
 A Portaria pode armazenar vídeos pesados em H.264, vídeos transparentes em WebM, imagens em WebP e áudio em Opus quando o gate operacional estiver ativo. Envie também as imagens de stock e as geradas por agentes, como Nano Banana, pelo fluxo de mídia do projeto. Use sempre o `stored_path` retornado pela engine na receita, inclusive após reuso por SHA-256. O recibo mostra `action`, tamanhos original e armazenado, economia de bytes e avisos de preservação de master ou fallback da GPU.
 
 Use `--raw` ou `--normalize off` para conservar os bytes da entrada. Para referências com texto pequeno, selecione `--ref-resolution 1080p`. O padrão é 720p.
+
+Nos campos da cena relativos a `hf/`, converta o caminho publicado para essa base. Para `stored_path=hf/assets/capa.webp`, use `assets/capa.webp` em `bg_src`. Preserve a extensão devolvida pela engine.
