@@ -1256,6 +1256,34 @@ def cmd_purge_total(args: argparse.Namespace) -> int:
     return 0
 
 
+def _drive_path(project_id: str, operation: str) -> str:
+    return f"/v1/projects/{urllib.parse.quote(project_id, safe='')}/drive/{operation}"
+
+
+def cmd_drive_scan(args: argparse.Namespace) -> int:
+    body = {"links": args.link} if args.link else {}
+    _emit(_http_json("POST", _drive_path(args.project_id, "scan"), body, timeout=45))
+    return 0
+
+
+def cmd_drive_sources(args: argparse.Namespace) -> int:
+    query = urllib.parse.urlencode({
+        name: value for name, value in {"scan_id": args.scan_id, "cursor": args.cursor, "limit": args.limit}.items()
+        if value is not None
+    })
+    path = _drive_path(args.project_id, "sources")
+    _emit(_http_json("GET", f"{path}?{query}" if query else path))
+    return 0
+
+
+def cmd_drive_ingest(args: argparse.Namespace) -> int:
+    selection = json.loads(args.selection.read_text(encoding="utf-8-sig"))
+    if not isinstance(selection, dict):
+        raise ValueError("--selection deve conter um objeto JSON com scan_id e items.")
+    _emit(_http_json("POST", _drive_path(args.project_id, "ingest"), selection))
+    return 0
+
+
 def cmd_ingest_url(args: argparse.Namespace) -> int:
     body: dict[str, Any] = {
         "url": args.url,
@@ -1656,6 +1684,23 @@ def build_parser() -> argparse.ArgumentParser:
     pg.add_argument("project_id")
     pg.add_argument("--confirm-slug", required=True)
     pg.set_defaults(func=cmd_purge_total)
+
+    drive_scan = sub.add_parser("drive-scan", help="Descobre arquivos do Drive sem baixar mídia.")
+    drive_scan.add_argument("project_id")
+    drive_scan.add_argument("--link", action="append", help="Link do Drive. Repita para várias fontes.")
+    drive_scan.set_defaults(func=cmd_drive_scan)
+
+    drive_sources = sub.add_parser("drive-sources", help="Lista fontes, árvore e recibos do Drive.")
+    drive_sources.add_argument("project_id")
+    drive_sources.add_argument("--scan-id")
+    drive_sources.add_argument("--cursor")
+    drive_sources.add_argument("--limit", type=int, choices=range(1, 501), metavar="1..500")
+    drive_sources.set_defaults(func=cmd_drive_sources)
+
+    drive_ingest = sub.add_parser("drive-ingest", help="Enfileira somente os arquivos identificados na seleção.")
+    drive_ingest.add_argument("project_id")
+    drive_ingest.add_argument("--selection", required=True, type=Path)
+    drive_ingest.set_defaults(func=cmd_drive_ingest)
 
     iu = sub.add_parser("ingest-url")
     iu.add_argument("url")

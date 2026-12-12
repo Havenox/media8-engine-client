@@ -23,8 +23,16 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 ## Descobrir projeto e modo
 
 1. Rode `python m8.py check`. **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico. Use `scan` para a raiz configurada ou `scan <pasta> --single` para uma pasta indicada. Confirme o slug quando houver mais de um candidato.
-2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Use `ingest-url` para mídias fornecidas por link.
+2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Use `drive-scan` para links do Google Drive e `ingest-url` para os demais links.
 3. O modo padrão é revisão no Studio antes do render. Use autopilot somente sob pedido explícito. Em lote, use `--async --batch <lote>` nos comandos pesados e `batch-wait <lote>` entre etapas dependentes. Um job HTTP concluído pode devolver `mask_review_required`. Confira o resultado.
+
+## Importar a partir do Google Drive
+
+1. Escaneie um projeto HOT com `python m8.py drive-scan <slug> --link URL` ou `m8_drive_scan(project_id, links)`. Repita `--link` para várias fontes. Omita os links para reescanear as fontes vinculadas.
+2. Consulte `python m8.py drive-sources <slug> --scan-id ID` ou `m8_drive_sources`. Siga `next_cursor` com `--cursor` enquanto houver páginas. Apresente os itens relevantes e confirme a seleção ou os papéis apenas quando forem ambíguos.
+3. Envie uma seleção explícita com `python m8.py drive-ingest <slug> --selection selecao.json` ou `m8_drive_ingest`. O JSON contém `scan_id` e `items`, com `drive_file_id` e `role` em cada item. Os papéis são `inbox`, `asset`, `reference`, `doc` e `recipe`. Use `target_name` se necessário, `normalize` para mídia, `ref_resolution` para referências e `allow_sdr_master_transcode` para inbox quando o editor autorizar.
+4. Consulte `job <id>` / `m8_job_status` até o término. Se precisar interromper, use `cancel <id>` / `m8_job_cancel`. Para retry, selecione apenas itens elegíveis que falharam. Use `stored_path` do recibo na receita. Em campos relativos a `hf/`, retire esse prefixo e preserve a extensão retornada.
+5. Se o Drive negar exportação de arquivo Workspace com `drive_export_auth_required`, informe o editor e aceite um arquivo já exportado por upload. Mantenha o catálogo como trilha de procedência.
 
 ## Baixar listas sem edição
 

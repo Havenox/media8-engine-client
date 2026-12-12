@@ -2,7 +2,7 @@
 
 1. **No início da sessão, rode `python m8.py check`.** **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico. Leia `.agents/skills/editar-video-m8/SKILL.md` antes de iniciar qualquer edição ou lote.
 2. **Descoberta centrada em projeto:** a configuração inicial (`.env`) define apenas servidor (`M8_ENGINE_URL`), credencial opcional (`M8_API_KEY`) e a pasta raiz opcional dos projetos (`M8_PROJECTS_ROOT`). Brutos, assets, referências (arquivos ou URLs) e visual (**Brand Kit**) são resolvidos **por projeto**.
-3. **Nunca** envie vídeos brutos pesados por MCP ou prompt: use sempre `python m8.py upload-project <slug> <pasta>` / `upload` (streaming SHA-256) ou `python m8.py ingest-url` quando a mídia vier de link (Instagram, YouTube, TikTok, Drive).
+3. **Nunca** envie vídeos brutos pesados por MCP ou prompt: use sempre `python m8.py upload-project <slug> <pasta>` / `upload` (streaming SHA-256) ou `python m8.py ingest-url` quando a mídia vier de Instagram, YouTube ou TikTok. Para links do Google Drive, use o fluxo de scan e seleção abaixo.
 4. **Fluxo em 2 Macro-Fases (salvo pedido explícito de piloto automático):**
    - **Macro-Fase 1 (Preparo + Compilação):** corta na onda, transcreve, gera B-rolls/recortes 2.5D, compila no `scene-builder` e entrega o link do Studio (`http://192.168.18.18:3010/#project/<slug>`) para aprovação humana **antes** de renderizar.
    - **Macro-Fase 2 (Render GPU + QA + Entrega):** só inicia após aprovação no Studio (ou se o usuário pedir modo automático no prompt inicial). Salva `final.mp4` em `<projeto>/prontos/` (ou `M8_EXPORTS_ROOT`).
@@ -37,6 +37,10 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
+
+## Ingestão pelo Google Drive
+
+Escaneie o projeto HOT com `python m8.py drive-scan <slug> --link URL` ou `m8_drive_scan`. Consulte páginas em `drive-sources` e confirme a seleção e o papel no chat quando forem ambíguos. Enfileire os IDs selecionados com `drive-ingest <slug> --selection selecao.json` ou `m8_drive_ingest`. Acompanhe `job <id>` / `m8_job_status`, reenvie só itens elegíveis que falharam e use `stored_path` dos recibos. A skill `editar-video-m8` descreve as opções por papel.
 
 ## Caminhos de mídia no projeto
 
