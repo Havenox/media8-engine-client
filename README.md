@@ -64,7 +64,7 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 | `compile <slug> --spec spec.json` | Compila projeto para HyperFrames preservando cenas `"locked": true`. |
 | `render <slug>` · `qa <slug>` | Suportam `--async --batch <id>` e `--out-dir`; baixa `final.mp4` para `<projeto>/prontos/`. |
 | `scheduler` · `jobs` · `job <id>` · `batch-wait <id>` | Monitora fila GPU/RAM, status de jobs e aguarda lotes multi-projeto. |
-| `storage` · `tier` · `hydrate-check` · `purge-total` | Ciclo de vida `HOT` (SSD) / `WARM` / `COLD` (S3) / remoção explícita. |
+| `storage` · `tier` · `hydrate-check` · `purge-total` | Em S3, WARM v2 preserva a árvore visível inteira, incluindo `inbox/`. A volta para HOT retém a geração de rollback. COLD v2 guarda a receita e, por padrão, os renders nos caminhos originais. `hydrate-check` confere originais esperados, sobretudo em COLD e no legado v1. |
 
 ## Perfis e QA visual
 
@@ -115,6 +115,10 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
+
+## Alterações da versão 1.1.2
+
+A versão exige engine `1.4.0` ou superior. O comando `tier` confirma a compatibilidade antes de enviar a transição. O help e as diretrizes adotam o contrato WARM v2 do Plano 014.
 
 ## Alterações da versão 1.1.1
 

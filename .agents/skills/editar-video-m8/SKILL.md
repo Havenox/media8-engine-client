@@ -70,4 +70,5 @@ A configuração efetiva parte de **um** `edit-preset`. O `Brand-Kit` aplica `id
 
 - Use `render <slug> --quality delivery` após a aprovação ou sob autopilot autorizado. Em autopilot use `--visual-qa-mode autopilot --autopilot-authorized --authorization-note ...`; pendências sem aprovação bloqueiam a entrega automática.
 - Aguarde o job, inspecione a QA técnica e baixe `renders/final.mp4` para `prontos/` ou a pasta indicada. A QA técnica de exportação complementa a QA visual da composição.
-- Arquive via `tier` se solicitado. `purge-total` exige confirmação explícita e slug exato.
+- Em S3, arquive via `tier <slug> --to WARM` se o editor precisar retomar a edição. WARM v2 preserva toda a árvore visível, inclusive `inbox/`, `inbox/references/` e diretórios vazios. `tier <slug> --to HOT` restaura a árvore e mantém a geração de rollback no NAS.
+- COLD v2 guarda `recipe/` e, por padrão, os renders nos caminhos originais. Use `--no-keep-renders` para guardar só a receita. `hydrate-check` confere originais esperados em COLD e snapshots legados v1. `purge-total` exige confirmação explícita e slug exato.

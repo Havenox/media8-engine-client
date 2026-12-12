@@ -19,6 +19,23 @@ import m8_update
 HEALTH = {"status": "ok", "engine_version": "1.0.0", "min_client_version": "1.0.0"}
 
 
+class TestStorageVersion(unittest.TestCase):
+    def test_tier_checks_minimum_before_sending_transition(self):
+        args = m8.build_parser().parse_args(["tier", "project", "--to", "WARM"])
+        with patch.object(m8, "_http_json", return_value={**HEALTH, "engine_version": "1.3.0"}) as request:
+            with self.assertRaisesRegex(RuntimeError, "1.4.0"):
+                m8.cmd_tier(args)
+            request.assert_called_once_with("GET", "/health", timeout=4)
+
+        with patch.object(m8, "_http_json", side_effect=[{**HEALTH, "engine_version": "1.4.0"}, {}]) as request:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(m8.cmd_tier(args), 0)
+            request.assert_called_with(
+                "POST", "/v1/projects/project/storage/transition",
+                {"target_tier": "WARM", "keep_renders_in_cold": True},
+            )
+
+
 class TestSafeUpdate(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ)

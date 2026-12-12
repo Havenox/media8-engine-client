@@ -11,6 +11,10 @@
 7. **Preservar `"locked": true`:** jamais passe `--overwrite-locked` em recompilações se houver cenas ajustadas manualmente no Studio, a menos que o usuário autorize explicitamente.
 8. **Nunca** execute `purge-total` sem confirmação explícita do usuário repetindo o slug exato do projeto.
 
+## Armazenamento S3
+
+WARM v2 preserva toda a árvore visível do projeto, inclusive `inbox/`, `inbox/references/` e diretórios vazios. Para retomar a edição, use `tier <slug> --to HOT`. A restauração mantém a geração WARM no NAS para rollback. COLD v2 preserva `recipe/` e, por padrão, os renders em seus caminhos originais. Use `--no-keep-renders` para guardar só a receita. Consulte `hydrate-check` para conferir originais esperados em COLD ou em snapshots legados v1.
+
 ## Perfis versionados
 
 Selecione um `edit-preset` por projeto. O servidor seleciona inicialmente `media8-preset-v1` se o campo for omitido. Use `ref-profiles` para evidências e `Brand-Kit` para identidade e preferências por categoria. Vincule a revisão e o hash ao registrar um parecer visual.

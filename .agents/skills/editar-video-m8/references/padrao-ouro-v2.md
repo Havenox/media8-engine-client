@@ -14,6 +14,6 @@
 
 ## Storage Tiering (`HOT / WARM / COLD / PURGE_TOTAL`)
 - **`HOT` (SSD servidor):** tudo ativo (`inbox`, `derived`, `recipe`, `hf`, `renders`).
-- **`WARM` (S3 RustFS `m8studio-warm`):** remove `inbox/` (brutos pesados), preserva `derived + recipe + hf + renders`. Reabre instantaneamente via `python m8.py tier <slug> --to HOT`.
-- **`COLD` (S3 RustFS `m8studio-cold`):** guarda somente `recipe/` (+ `renders/` opcional). Reidrata conferindo `sha256` dos brutos via `python m8.py hydrate-check <slug>`.
+- **`WARM v2` (S3 RustFS `m8studio-warm`):** preserva a árvore visível inteira, incluindo `inbox/` e referências. Restaure pelo comando `python m8.py tier <slug> --to HOT`, que mantém a geração no NAS para rollback.
+- **`COLD v2` (S3 RustFS `m8studio-cold`):** guarda `recipe/` e, por padrão, renders nos caminhos originais. Use `python m8.py hydrate-check <slug>` para conferir originais esperados em COLD ou em snapshots legados v1.
 - **`PURGE_TOTAL`:** apaga 100% do projeto. **Nunca automatizar**; só executar mediante solicitação e confirmação explícita do usuário.

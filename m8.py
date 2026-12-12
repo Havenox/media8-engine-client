@@ -1186,6 +1186,13 @@ def cmd_storage(args: argparse.Namespace) -> int:
 
 
 def cmd_tier(args: argparse.Namespace) -> int:
+    installed = m8_update.local_version(REPO_ROOT)
+    health = _http_json("GET", "/health", timeout=4)
+    if not m8_update.compatible(installed, health):
+        raise RuntimeError(
+            f"Engine incompatível para transição de storage. "
+            f"Versão mínima exigida pelo cliente: {installed['min_server_version']}."
+        )
     body = {"target_tier": args.to, "keep_renders_in_cold": not args.no_keep_renders}
     _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/storage/transition", body))
     return 0
@@ -1561,13 +1568,23 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("project_id")
     st.set_defaults(func=cmd_storage)
 
-    tr_cmd = sub.add_parser("tier")
+    tr_cmd = sub.add_parser(
+        "tier", help="Em S3, WARM v2 preserva a árvore visível, incluindo inbox/.",
+        description=(
+            "Em S3, WARM v2 preserva a árvore visível completa, incluindo inbox/, referências e diretórios vazios. "
+            "WARM v2 → HOT restaura a árvore e mantém uma geração para rollback. "
+            "COLD v2 guarda recipe/ e, por padrão, os renders em seus caminhos originais."
+        ),
+    )
     tr_cmd.add_argument("project_id")
     tr_cmd.add_argument("--to", required=True, choices=["HOT", "WARM", "COLD"])
-    tr_cmd.add_argument("--no-keep-renders", action="store_true")
+    tr_cmd.add_argument("--no-keep-renders", action="store_true", help="Em COLD v2, guarda apenas recipe/.")
     tr_cmd.set_defaults(func=cmd_tier)
 
-    hy = sub.add_parser("hydrate-check")
+    hy = sub.add_parser(
+        "hydrate-check", help="Confere originais esperados, sobretudo em COLD ou S3 legado v1.",
+        description="Confere originais pelo manifesto disponível. WARM v2 preserva o inbox/ visível.",
+    )
     hy.add_argument("project_id")
     hy.set_defaults(func=cmd_hydrate_check)
 
