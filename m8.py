@@ -42,7 +42,8 @@ _UPLOAD_TARGETS = {
     "hf_assets": ("asset", "hf/assets"),
 }
 _VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
-_MEDIA_EXT = _VIDEO_EXT | {".wav", ".mp3", ".m4a", ".aac", ".flac"}
+_MEDIA_EXT = _VIDEO_EXT | {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus",
+                           ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".svg", ".avif"}
 _LINK_EXT = {".txt", ".url", ".md"}
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
@@ -203,6 +204,9 @@ def _stream_upload_raw(
     subdir: str = "",
     overwrite: bool = False,
     preflight: bool = False,
+    normalize: str = "auto",
+    ref_resolution: str = "720p",
+    allow_sdr_master_transcode: bool = False,
 ) -> dict[str, Any]:
     sha = _sha256_file(local_file)
     size = local_file.stat().st_size
@@ -214,6 +218,8 @@ def _stream_upload_raw(
             role = "reference"
         result = _http_json("POST", f"{project_url}/media/preflight", {
             "role": role, "target_rel": relative, "size_bytes": size, "sha256": sha, "overwrite": overwrite,
+            "normalize": normalize, "ref_resolution": ref_resolution,
+            **({"allow_sdr_master_transcode": True} if allow_sdr_master_transcode else {}),
         })
         if result["status"] == "reused":
             return {**result, "body_bytes_sent": 0}
@@ -229,6 +235,9 @@ def _stream_upload_raw(
             "target": target,
             "subdir": subdir,
             "overwrite": str(overwrite).lower(),
+            "normalize": normalize,
+            "ref_resolution": ref_resolution,
+            **({"allow_sdr_master_transcode": "true"} if allow_sdr_master_transcode else {}),
         }
     )
     path = f"{project_url}/upload-raw?{params}"
@@ -529,6 +538,10 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
     _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/init")
     uploaded: list[dict[str, Any]] = []
     ref_urls: list[str] = []
+    options = {"overwrite": args.overwrite, "preflight": True, "normalize": args.normalize,
+               "ref_resolution": args.ref_resolution}
+    if args.allow_sdr_master_transcode:
+        options["allow_sdr_master_transcode"] = True
 
     def _upload_tree(base_dir: Path, target_name: str, skip_links: bool = False) -> None:
         for f in sorted(base_dir.rglob("*")):
@@ -542,7 +555,7 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
             rel_parent = f.relative_to(base_dir).parent.as_posix()
             sub = "" if rel_parent == "." else rel_parent
             uploaded.append(
-                _stream_upload_raw(args.project_id, f, target=target_name, subdir=sub, overwrite=args.overwrite, preflight=True)
+                _stream_upload_raw(args.project_id, f, target=target_name, subdir=sub, **options)
             )
 
     brutos_dir = _find_subdir(proj_dir, ("brutos", "raw", "inbox"))
@@ -550,7 +563,7 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
         _upload_tree(brutos_dir, "inbox")
     for f in sorted(proj_dir.iterdir()):
         if f.is_file() and f.suffix.lower() in _MEDIA_EXT and not f.name.startswith("."):
-            uploaded.append(_stream_upload_raw(args.project_id, f, target="inbox", overwrite=args.overwrite, preflight=True))
+            uploaded.append(_stream_upload_raw(args.project_id, f, target="inbox", **options))
 
     assets_dir = _find_subdir(proj_dir, ("assets", "brolls", "overlays", "images"))
     if assets_dir:
@@ -567,6 +580,7 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
             "uploaded_count": sum(item.get("status") != "reused" for item in uploaded),
             "reused_count": sum(bool(item.get("reused")) for item in uploaded),
             "body_bytes_sent": sum(item.get("body_bytes_sent", 0) for item in uploaded),
+            "bytes_saved": sum(item.get("bytes_saved", 0) for item in uploaded if not item.get("reused")),
             "reference_urls": list(dict.fromkeys(ref_urls)),
             "files": uploaded,
         }
@@ -1260,6 +1274,11 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
     if args.mode is not None:
         body["normalize_mode"] = args.mode
 
+    if args.intent in {"save_inbox", "save_reference", "save_asset"}:
+        body.update(normalize=args.normalize, ref_resolution=args.ref_resolution)
+    elif args.normalize != "auto" or args.ref_resolution != "720p":
+        raise ValueError("--raw, --normalize e --ref-resolution se aplicam aos intents save_* do projeto.")
+
     if args.intent != "return":
         _emit(_http_json("POST", f"/v1/ingest-url{_async_query(args)}", body, timeout=1800))
         return 0
@@ -1295,6 +1314,14 @@ def cmd_download_batch(args: argparse.Namespace) -> int:
 def _add_async_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--async", dest="async_job", action="store_true", help="Enfileira na GPU/RAM sem bloquear HTTP.")
     p.add_argument("--batch", help="Agrupa o job assíncrono em um batch_id monitorável via batch-wait.")
+
+
+def _add_portaria_flags(parser: argparse.ArgumentParser) -> None:
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--normalize", choices=["auto", "off"], default="auto")
+    modes.add_argument("--raw", dest="normalize", action="store_const", const="off",
+                       help="Preserva os bytes originais recebidos pela engine.")
+    parser.add_argument("--ref-resolution", choices=["720p", "1080p"], default="720p")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1340,6 +1367,9 @@ def build_parser() -> argparse.ArgumentParser:
     upp.add_argument("project_id")
     upp.add_argument("local_dir")
     upp.add_argument("--overwrite", action="store_true")
+    _add_portaria_flags(upp)
+    upp.add_argument("--allow-sdr-master-transcode", action="store_true",
+                     help="Autoriza reduzir a precisão dos brutos SDR marcados BT.709.")
     upp.set_defaults(func=cmd_upload_project)
 
     fl = sub.add_parser("files")
@@ -1646,6 +1676,7 @@ def build_parser() -> argparse.ArgumentParser:
     iu.add_argument("--overwrite", action="store_true")
     iu.add_argument("--no-prepare-broll", action="store_true")
     _add_async_flags(iu)
+    _add_portaria_flags(iu)
     iu.set_defaults(func=cmd_ingest_url)
 
     batch = sub.add_parser("download-batch", help="Baixa uma lista numerada de vídeos com retomada.")

@@ -20,7 +20,8 @@ class TestMediaPreflight(unittest.TestCase):
         body_sizes = []
         preflights = []
         canonical = "inbox/camera.mp4"
-        receipt = {"stored_path": canonical, "original_sha256": digest, "stored_sha256": digest}
+        receipt = {"stored_path": canonical, "original_sha256": digest, "stored_sha256": digest,
+                   "action": "transcode", "original_size": len(data), "stored_size": 4, "bytes_saved": len(data) - 4}
 
         class Engine(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -68,6 +69,8 @@ class TestMediaPreflight(unittest.TestCase):
                         self.assertEqual(summary["reused_count"], int(reused))
                         self.assertEqual(summary["body_bytes_sent"], 0 if reused else len(data))
                         self.assertEqual(summary["files"][0]["stored_path"], canonical)
+                        self.assertEqual(summary["files"][0]["action"], "transcode")
+                        self.assertEqual(summary["bytes_saved"], 0 if reused else len(data) - 4)
                         self.assertEqual("LAN gigabit" in stderr.getvalue(), not reused)
                     self.assertEqual(local_sha.call_count, 2)
                     source.write_bytes(b"different")
@@ -85,9 +88,25 @@ class TestMediaPreflight(unittest.TestCase):
         self.assertEqual(body_sizes, [len(data)])
         self.assertEqual(preflights[0], {
             "role": "inbox", "target_rel": canonical, "size_bytes": len(data), "sha256": digest, "overwrite": False,
+            "normalize": "auto", "ref_resolution": "720p",
         })
         self.assertEqual(preflights[0], preflights[1])
 
-    def test_release_requires_engine_150(self):
+    def test_release_requires_engine_160(self):
         version = json.loads((m8.REPO_ROOT / "version.json").read_text(encoding="utf-8"))
-        self.assertEqual((version["version"], version["min_server_version"]), ("1.2.0", "1.5.0"))
+        self.assertEqual((version["version"], version["min_server_version"]), ("1.3.0", "1.6.0"))
+
+
+    def test_raw_and_reference_resolution_options(self):
+        parser = m8.build_parser()
+        upload = parser.parse_args(["upload-project", "scratch", ".", "--raw", "--ref-resolution", "1080p"])
+        self.assertEqual((upload.normalize, upload.ref_resolution), ("off", "1080p"))
+        stdout = io.StringIO()
+        receipt = {"stored_path": "inbox/references/reference.webm", "action": "bypass",
+                   "original_size": 42, "stored_size": 42, "bytes_saved": 0}
+        with redirect_stdout(stdout), patch.object(m8, "_http_json", return_value=receipt) as request:
+            self.assertEqual(m8.main(["ingest-url", "https://example.com/video", "--intent", "save_reference",
+                                      "--project", "scratch", "--raw", "--ref-resolution", "1080p"]), 0)
+        body = request.call_args.args[2]
+        self.assertEqual((body["normalize"], body["ref_resolution"]), ("off", "1080p"))
+        self.assertEqual(json.loads(stdout.getvalue()), receipt)
