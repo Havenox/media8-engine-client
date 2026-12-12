@@ -858,6 +858,12 @@ def cmd_job(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_job_episodes(args: argparse.Namespace) -> int:
+    job_id = urllib.parse.quote(args.job_id, safe="")
+    _emit(_http_json("GET", f"/v1/jobs/{job_id}/episodes"))
+    return 0
+
+
 def cmd_jobs(args: argparse.Namespace) -> int:
     params: dict[str, Any] = {"limit": args.limit}
     if args.status:
@@ -871,7 +877,10 @@ def cmd_jobs(args: argparse.Namespace) -> int:
 
 
 def cmd_cancel(args: argparse.Namespace) -> int:
-    _emit(_http_json("POST", f"/v1/jobs/{urllib.parse.quote(args.job_id, safe='')}/cancel"))
+    route = f"/v1/jobs/{urllib.parse.quote(args.job_id, safe='')}"
+    if args.episode is not None:
+        route += "/episodes/" + urllib.parse.quote(args.episode, safe="")
+    _emit(_http_json("POST", route + "/cancel"))
     return 0
 
 
@@ -1472,6 +1481,10 @@ def build_parser() -> argparse.ArgumentParser:
     jb.add_argument("job_id")
     jb.set_defaults(func=cmd_job)
 
+    jbe = sub.add_parser("job-episodes", help="Mostra o progresso por episódio de um job REA")
+    jbe.add_argument("job_id")
+    jbe.set_defaults(func=cmd_job_episodes)
+
     jbs = sub.add_parser("jobs")
     jbs.add_argument("--status")
     jbs.add_argument("--batch-id")
@@ -1481,6 +1494,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cancel = sub.add_parser("cancel")
     cancel.add_argument("job_id")
+    cancel.add_argument("--episode", help="Cancela apenas o episódio indicado")
     cancel.set_defaults(func=cmd_cancel)
 
     cancel_batch = sub.add_parser("cancel-batch")

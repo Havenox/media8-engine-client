@@ -20,6 +20,13 @@ class SeriesAndCancellationTests(TestCase):
                     http.assert_called_with("POST", path)
                     self.assertEqual(json.loads(output.getvalue())["status"], "cancelling")
 
+    def test_episode_progress_and_cancel(self):
+        with mock.patch.object(m8, "_http_json", return_value={}) as http, redirect_stdout(StringIO()):
+            self.assertEqual(m8.main(["job-episodes", "j/1"]), 0)
+            http.assert_called_with("GET", "/v1/jobs/j%2F1/episodes")
+            self.assertEqual(m8.main(["cancel", "j/1", "--episode", "ep 1"]), 0)
+            http.assert_called_with("POST", "/v1/jobs/j%2F1/episodes/ep%201/cancel")
+
     def test_ordered_manifest_sample_and_explicit_partial(self):
         with TemporaryDirectory() as temp, mock.patch.object(
             m8, "_http_json", return_value={"job_id": "job", "batch_id": "batch", "rea_coverage": "0/9"},
