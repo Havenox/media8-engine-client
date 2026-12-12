@@ -123,3 +123,7 @@ A versão exige engine `1.4.0` ou superior. O comando `tier` confirma a compatib
 ## Alterações da versão 1.1.1
 
 `check` e `update` começam o JSON com `reload_required`, `action_required` e `reload_files`. O campo `reload_skills` continua disponível e `cli_changed` indica mudança em `m8.py`. A releitura inclui as diretrizes, skills e referências alteradas. Os alertas ficam em `stderr` e `stdout` contém apenas JSON. Se a atualização começar em uma versão anterior à 1.1.1, o processo em execução ainda pode devolver só `reload_skills`. Aplique a regra de releitura acima nesse caso.
+
+## Caminhos de mídia no projeto
+
+O comando `upload-project` consulta o preflight por SHA-256 antes de enviar cada arquivo. Quando a engine confirma reuso, a CLI aproveita o arquivo íntegro no mesmo projeto e papel, sem transmitir o corpo. Use o `stored_path` do recibo nas receitas e nas chamadas da engine. Recorte base, B-rolls e cutouts são publicados em `hf/assets/cut.mp4`, `hf/assets/stock/`, `hf/assets/cutouts/`, respectivamente. O preflight acusa colisões de destino com HTTP 409.

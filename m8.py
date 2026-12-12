@@ -33,6 +33,14 @@ CACHE_DIR = REPO_ROOT / ".cache"
 DEFAULT_URL = "http://192.168.18.18:8780"
 DEFAULT_BRAND_KIT = ""
 CHUNK_SIZE = 1 << 20  # 1 MiB
+LARGE_UPLOAD_BYTES = 2 * 1024**3
+GIGABIT_BYTES_PER_SECOND = 1_000_000_000 // 8
+_UPLOAD_TARGETS = {
+    "inbox": ("inbox", "inbox"),
+    "references": ("reference", "inbox/references"),
+    "recipe": ("recipe", "recipe"),
+    "hf_assets": ("asset", "hf/assets"),
+}
 _VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 _MEDIA_EXT = _VIDEO_EXT | {".wav", ".mp3", ".m4a", ".aac", ".flac"}
 _LINK_EXT = {".txt", ".url", ".md"}
@@ -194,9 +202,27 @@ def _stream_upload_raw(
     target: str = "inbox",
     subdir: str = "",
     overwrite: bool = False,
+    preflight: bool = False,
 ) -> dict[str, Any]:
     sha = _sha256_file(local_file)
     size = local_file.stat().st_size
+    project_url = f"/v1/projects/{urllib.parse.quote(project_id, safe='')}"
+    if preflight:
+        role, root = _UPLOAD_TARGETS[target]
+        relative = "/".join(part for part in (root, subdir, local_file.name) if part)
+        if target == "inbox" and relative.casefold().startswith("inbox/references/"):
+            role = "reference"
+        result = _http_json("POST", f"{project_url}/media/preflight", {
+            "role": role, "target_rel": relative, "size_bytes": size, "sha256": sha, "overwrite": overwrite,
+        })
+        if result["status"] == "reused":
+            return {**result, "body_bytes_sent": 0}
+        if result["status"] != "upload_required":
+            raise RuntimeError(f"Status de preflight inesperado: {result['status']}")
+        if size >= LARGE_UPLOAD_BYTES:
+            seconds = size / GIGABIT_BYTES_PER_SECOND
+            print(f"Upload de {local_file.name}: {size / 1024**3:.2f} GiB. "
+                  f"Tempo mínimo estimado em LAN gigabit: {seconds:.0f} s.", file=sys.stderr)
     params = urllib.parse.urlencode(
         {
             "filename": local_file.name,
@@ -205,7 +231,7 @@ def _stream_upload_raw(
             "overwrite": str(overwrite).lower(),
         }
     )
-    path = f"/v1/projects/{urllib.parse.quote(project_id)}/upload-raw?{params}"
+    path = f"{project_url}/upload-raw?{params}"
     parsed = urllib.parse.urlsplit(_base_url())
     conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -231,8 +257,11 @@ def _stream_upload_raw(
         resp = conn.getresponse()
         raw = resp.read().decode("utf-8", errors="replace")
         if resp.status >= 400:
-            raise RuntimeError(f"HTTP {resp.status} em {path}: {raw}")
-        return json.loads(raw)
+            raise EngineHTTPError(resp.status, path, raw)
+        receipt = json.loads(raw)
+        if preflight:
+            receipt["body_bytes_sent"] = size
+        return receipt
     finally:
         conn.close()
 
@@ -513,7 +542,7 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
             rel_parent = f.relative_to(base_dir).parent.as_posix()
             sub = "" if rel_parent == "." else rel_parent
             uploaded.append(
-                _stream_upload_raw(args.project_id, f, target=target_name, subdir=sub, overwrite=args.overwrite)
+                _stream_upload_raw(args.project_id, f, target=target_name, subdir=sub, overwrite=args.overwrite, preflight=True)
             )
 
     brutos_dir = _find_subdir(proj_dir, ("brutos", "raw", "inbox"))
@@ -521,7 +550,7 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
         _upload_tree(brutos_dir, "inbox")
     for f in sorted(proj_dir.iterdir()):
         if f.is_file() and f.suffix.lower() in _MEDIA_EXT and not f.name.startswith("."):
-            uploaded.append(_stream_upload_raw(args.project_id, f, target="inbox", subdir="", overwrite=args.overwrite))
+            uploaded.append(_stream_upload_raw(args.project_id, f, target="inbox", overwrite=args.overwrite, preflight=True))
 
     assets_dir = _find_subdir(proj_dir, ("assets", "brolls", "overlays", "images"))
     if assets_dir:
@@ -535,7 +564,9 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
         {
             "project_id": args.project_id,
             "local_dir": str(proj_dir),
-            "uploaded_count": len(uploaded),
+            "uploaded_count": sum(item.get("status") != "reused" for item in uploaded),
+            "reused_count": sum(bool(item.get("reused")) for item in uploaded),
+            "body_bytes_sent": sum(item.get("body_bytes_sent", 0) for item in uploaded),
             "reference_urls": list(dict.fromkeys(ref_urls)),
             "files": uploaded,
         }
@@ -1135,6 +1166,8 @@ def cmd_render(args: argparse.Namespace) -> int:
         "soundtrack_path": args.soundtrack,
         "run_qa": not args.no_qa,
     }
+    if args.retain_intermediate:
+        body["retain_intermediate"] = True
     if args.visual_qa_mode != "review":
         body["visual_qa_mode"]=args.visual_qa_mode
     if getattr(args, "autopilot_authorized", False):
@@ -1338,7 +1371,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     tr = sub.add_parser("transcribe")
     tr.add_argument("project_id")
-    tr.add_argument("--source", default="derived/cut.mp4")
+    tr.add_argument("--source", default="hf/assets/cut.mp4")
     tr.add_argument("--language", default="pt")
     tr.add_argument("--diarize", action="store_true")
     tr.add_argument("--no-wave-align", action="store_true")
@@ -1347,7 +1380,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     wt = sub.add_parser("word-timing")
     wt.add_argument("project_id")
-    wt.add_argument("--source", default="derived/cut.mp4")
+    wt.add_argument("--source", default="hf/assets/cut.mp4")
     wt.add_argument("--transcript", default="recipe/whisperx.json")
     wt.set_defaults(func=cmd_word_timing)
 
@@ -1401,7 +1434,7 @@ def build_parser() -> argparse.ArgumentParser:
     co.add_argument("--start", type=float, default=0.0)
     co.add_argument("--duration", type=float, default=6.0)
     co.add_argument("--out", required=True)
-    co.add_argument("--source", default="derived/cut.mp4")
+    co.add_argument("--source", default="hf/assets/cut.mp4")
     co.add_argument("--mode", default="prompt", choices=["prompt", "auto", "smart", "points"])
     co.add_argument("--prompts")
     co.add_argument("--exclude")
@@ -1538,6 +1571,7 @@ def build_parser() -> argparse.ArgumentParser:
     rn.add_argument("--fps", type=float)
     rn.add_argument("--output-name", default="final.mp4")
     rn.add_argument("--soundtrack")
+    rn.add_argument("--retain-intermediate", action="store_true", help="Preserva o render bruto após mixagem")
     rn.add_argument("--out-dir")
     approve = sub.add_parser("approve")
     approve.add_argument("project_id")
@@ -1640,7 +1674,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.func in (cmd_check, cmd_update):
             _emit_update_result({"error": str(exc), "updated": False, "reload_skills": False})
         else:
-            print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+            error = {"error": str(exc)}
+            if isinstance(exc, EngineHTTPError):
+                error.update(status_code=exc.status_code, detail=exc.detail)
+            print(json.dumps(error, ensure_ascii=False), file=sys.stderr)
         return 1
 
 

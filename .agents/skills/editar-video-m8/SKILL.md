@@ -72,3 +72,7 @@ A configuração efetiva parte de **um** `edit-preset`. O `Brand-Kit` aplica `id
 - Aguarde o job, inspecione a QA técnica e baixe `renders/final.mp4` para `prontos/` ou a pasta indicada. A QA técnica de exportação complementa a QA visual da composição.
 - Em S3, arquive via `tier <slug> --to WARM` se o editor precisar retomar a edição. WARM v2 preserva toda a árvore visível, inclusive `inbox/`, `inbox/references/` e diretórios vazios. `tier <slug> --to HOT` restaura a árvore e mantém a geração de rollback no NAS.
 - COLD v2 guarda `recipe/` e, por padrão, os renders nos caminhos originais. Use `--no-keep-renders` para guardar só a receita. `hydrate-check` confere originais esperados em COLD e snapshots legados v1. `purge-total` exige confirmação explícita e slug exato.
+
+## Caminhos de mídia no projeto
+
+O comando `upload-project` consulta o preflight por SHA-256 antes de enviar cada arquivo. Quando a engine confirma reuso, a CLI aproveita o arquivo íntegro no mesmo projeto e papel, sem transmitir o corpo. Use o `stored_path` do recibo nas receitas e nas chamadas da engine. Recorte base, B-rolls e cutouts são publicados em `hf/assets/cut.mp4`, `hf/assets/stock/`, `hf/assets/cutouts/`, respectivamente. O preflight acusa colisões de destino com HTTP 409.

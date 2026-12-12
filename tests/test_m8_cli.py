@@ -127,7 +127,9 @@ class TestM8Cli(unittest.TestCase):
 
             uploaded_calls: list[tuple[str, str, str]] = []
 
-            def fake_stream(pid: str, local_file: Path, *, target: str = "inbox", subdir: str = "", overwrite: bool = False):
+            def fake_stream(pid: str, local_file: Path, *, target: str = "inbox", subdir: str = "",
+                            overwrite: bool = False, preflight: bool = False):
+                self.assertTrue(preflight)
                 uploaded_calls.append((target, subdir, local_file.name))
                 return {"saved_rel": f"{target}/{local_file.name}"}
 
