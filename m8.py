@@ -335,17 +335,24 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+def _emit_update_result(result: dict) -> None:
+    payload = m8_update.ordered_result(result)
+    if payload["reload_required"]:
+        print("STOP: reload the updated instructions before replying or running another command.", file=sys.stderr)
+        print("See reload_files in the JSON and confirm which files were reloaded.", file=sys.stderr)
+    _emit(payload)
+
+
 def cmd_update(_args: argparse.Namespace) -> int:
-    blocked = m8_update.workspace_status(REPO_ROOT)
-    if blocked:
-        _emit({"status": blocked, "updated": False, "reload_skills": False})
-        return 1
     try:
         health = _http_json("GET", "/health", timeout=4)
     except (RuntimeError, OSError):
         health = {}
     result = m8_update.update(REPO_ROOT, health)
-    _emit(result)
+    if "client_below_minimum" not in result:
+        installed = m8_update.local_version(REPO_ROOT)
+        result["client_below_minimum"] = m8_update.below_minimum(installed["version"], health)
+    _emit_update_result(result)
     return 0 if result["status"] in ("up_to_date", "updated") else 1
 
 
@@ -359,16 +366,12 @@ def cmd_check(_args: argparse.Namespace) -> int:
         "client_version": installed["version"], "engine_version": health.get("engine_version"),
         "min_server_version": installed["min_server_version"], "min_client_version": health.get("min_client_version"),
         "compatible": m8_update.compatible(installed, health),
+        "client_below_minimum": m8_update.below_minimum(installed["version"], health),
+        "reload_skills": False,
     }
     mode = os.environ.get("M8_AUTO_UPDATE", "notify").strip().lower()
     if mode not in ("off", "notify", "on"):
         raise ValueError("M8_AUTO_UPDATE aceita off, notify ou on")
-    if mode != "off":
-        candidate = m8_update.inspect(REPO_ROOT, health, timeout=4, cache_key=_base_url())
-        update = candidate
-        if mode == "on" and candidate["status"] == "update_available":
-            update = m8_update.update(REPO_ROOT, health, inspected=candidate)
-        versions.update(update)
     try:
         sats = _http_json("GET", "/v1/satellites", timeout=4) if health else {}
     except (RuntimeError, OSError):
@@ -380,26 +383,31 @@ def cmd_check(_args: argparse.Namespace) -> int:
     proj_root = _projects_root()
     exp_root = _exports_root()
     all_sats_ok = bool(sats) and all(bool(v.get("reachable")) for v in sats.values()) if isinstance(sats, dict) else False
-    _emit(
-        {
-            **versions,
-            "ok": health.get("status") == "ok" and all_sats_ok,
-            "url": _base_url(),
-            "curl": _curl_bin() or "",
-            "gpu": (health.get("gpu") or {}).get("gpu_name"),
-            "vram_free_mb": (health.get("gpu") or {}).get("vram_free_mb"),
-            "gpu_lock_busy": (health.get("gpu_lock") or {}).get("busy"),
-            "storage_backend": health.get("storage_backend"),
-            "satellites_ok": all_sats_ok,
-            "satellites": {k: bool(v.get("reachable")) for k, v in sats.items()} if isinstance(sats, dict) else {},
-            "scheduler": sched,
-            "projects_root": str(proj_root) if proj_root else "",
-            "projects_root_exists": bool(proj_root and proj_root.is_dir()),
-            "exports_root": str(exp_root) if exp_root else "",
-            "exports_root_exists": bool(exp_root and exp_root.is_dir()),
-            "default_brand_kit": _default_brand_kit(),
-        }
-    )
+    payload = {
+        **versions,
+        "ok": health.get("status") == "ok" and all_sats_ok,
+        "url": _base_url(),
+        "curl": _curl_bin() or "",
+        "gpu": (health.get("gpu") or {}).get("gpu_name"),
+        "vram_free_mb": (health.get("gpu") or {}).get("vram_free_mb"),
+        "gpu_lock_busy": (health.get("gpu_lock") or {}).get("busy"),
+        "storage_backend": health.get("storage_backend"),
+        "satellites_ok": all_sats_ok,
+        "satellites": {k: bool(v.get("reachable")) for k, v in sats.items()} if isinstance(sats, dict) else {},
+        "scheduler": sched,
+        "projects_root": str(proj_root) if proj_root else "",
+        "projects_root_exists": bool(proj_root and proj_root.is_dir()),
+        "exports_root": str(exp_root) if exp_root else "",
+        "exports_root_exists": bool(exp_root and exp_root.is_dir()),
+        "default_brand_kit": _default_brand_kit(),
+    }
+    if mode != "off":
+        candidate = m8_update.inspect(REPO_ROOT, health, timeout=4, cache_key=_base_url())
+        update = candidate
+        if mode == "on" and candidate["status"] == "update_available":
+            update = m8_update.update(REPO_ROOT, health, inspected=candidate)
+        payload.update(update)
+    _emit_update_result(payload)
     return 0 if health.get("status") == "ok" else 1
 
 
@@ -1606,13 +1614,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _load_env()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        _load_env()
         return args.func(args)
     except Exception as exc:
-        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        if args.func in (cmd_check, cmd_update):
+            _emit_update_result({"error": str(exc), "updated": False, "reload_skills": False})
+        else:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
 
 

@@ -16,11 +16,13 @@ Em workspaces e projetos da Media8, aplique as regras deste repositório e da sk
 
 ## Atualizar o cliente
 
-Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto. Quando o JSON retornar `reload_skills: true`, releia `SKILL.md` antes de executar a próxima ação.
+Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
+
+**Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
 ## Descobrir projeto e modo
 
-1. Rode `python m8.py check`. Use `scan` para a raiz configurada ou `scan <pasta> --single` para uma pasta indicada. Confirme o slug quando houver mais de um candidato.
+1. Rode `python m8.py check`. **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico. Use `scan` para a raiz configurada ou `scan <pasta> --single` para uma pasta indicada. Confirme o slug quando houver mais de um candidato.
 2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Use `ingest-url` para mídias fornecidas por link.
 3. O modo padrão é revisão no Studio antes do render. Use autopilot somente sob pedido explícito. Em lote, use `--async --batch <lote>` nos comandos pesados e `batch-wait <lote>` entre etapas dependentes. Um job HTTP concluído pode devolver `mask_review_required`. Confira o resultado.
 

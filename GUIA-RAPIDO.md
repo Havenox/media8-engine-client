@@ -141,7 +141,7 @@ Use `python m8.py download-batch --urls-file links.txt --out episodios`. O padr�
 
 - Quando o usuário fornecer vários vídeos da mesma série ou estilo, use `m8_rea_analyze_series` ou `python m8.py rea-series` para obter um único `ref-profile` consolidado. Para mais de 8 episódios, proponha e confirme antes de iniciar uma amostra estratificada de 6 a 10 episódios do início, meio e fim ou a série completa.
 - Declare `rea_coverage: N/M` em todo dossiê, resumo ou entrega que use REA. Informe separadamente os episódios examinados por transcrição ou por quadros. Identifique análises parciais ou por amostra explicitamente.
-- A primeira resposta contém o identificador do job e do lote. Acompanhe com `m8.py batch-wait <batch_id>`. Use `m8.py cancel <job_id>` ou `m8.py cancel-batch <batch_id>` quando o usuário pedir a interrupção. Use `rea-series --series-id <id> --resume` para retomar com reaproveitamento das evidências.
+- A primeira resposta contém o identificador do job e do lote. Acompanhe com `m8.py batch-wait <batch_id>`. Use `m8.py job-episodes <job_id>` para ver os episódios, `m8.py cancel <job_id> --episode <episode_id>` para cancelar um episódio, `m8.py cancel <job_id>` para cancelar a série e `m8.py cancel-batch <batch_id>` para cancelar o lote. Use `rea-series --series-id <id> --resume` para retomar com reaproveitamento das evidências.
 
 ## Escopo do pedido e aprovação
 
@@ -158,4 +158,6 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 
 ## Atualizar o cliente
 
-Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto. Quando o JSON retornar `reload_skills: true`, releia `SKILL.md` antes de executar a próxima ação.
+Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
+
+**Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.

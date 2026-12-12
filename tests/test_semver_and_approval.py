@@ -1,10 +1,14 @@
 import io
 import json
 import os
+import shutil
+import sys
+import threading
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -40,7 +44,7 @@ class TestSafeUpdate(unittest.TestCase):
         except subprocess.CalledProcessError as exc:
             self.fail(exc.stderr)
 
-    def publish(self, version, server, *, skill=False):
+    def publish(self, version, server, *, skill=False, files=None):
         (self.source / "version.json").write_text(json.dumps({"version": version, "min_server_version": server}))
         (self.source / ".gitignore").write_text(".env\n.m8-update-cache.json\n*.part\n")
         tests = self.source / "tests"
@@ -50,6 +54,10 @@ class TestSafeUpdate(unittest.TestCase):
             path = self.source / ".agents/skills/example/SKILL.md"
             path.parent.mkdir(parents=True)
             path.write_text("New skill")
+        for filename, content in (files or {}).items():
+            path = self.source / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
         self.run_git(self.source, "add", ".")
         self.run_git(self.source, "commit", "-m", version)
         self.run_git(self.source, "push", "origin", "main")
@@ -102,6 +110,111 @@ class TestSafeUpdate(unittest.TestCase):
         self.assertEqual(result["client_version"], "1.0.1")
         self.assertEqual((self.checkout / ".env").read_text(), "M8_AUTO_UPDATE=on\n")
         self.assertEqual(self.check("on")["status"], "up_to_date")
+
+    def test_command_update_matches_check_contract_and_stdout(self):
+        files = {
+            ".agents/skills/editar-video-m8/references/spec-schema.md": "Nova referência",
+            ".agents/skills/editar-video-m8/SKILL.md": "Nova skill",
+            "AGENTS.md": "Nova regra",
+            "m8.py": "# CLI changed",
+            "README.md": "Not an instruction file in the update contract",
+        }
+        self.publish("1.0.1", "1.0.0", files=files)
+        with (patch.object(m8, "REPO_ROOT", self.checkout),
+              patch.object(m8, "_http_json", return_value=HEALTH),
+              redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err):
+            self.assertEqual(m8.main(["update"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(list(payload)[:3], ["reload_required", "action_required", "reload_files"])
+        self.assertTrue(payload["reload_skills"] and payload["reload_required"] and payload["cli_changed"])
+        self.assertEqual(payload["reload_files"], sorted(set(files) - {"m8.py", "README.md"}))
+        self.assertEqual(payload["reload_reason"], "updated 1.0.0 -> 1.0.1; 3 instruction file(s) changed")
+        self.assertEqual(payload["action_required"], m8_update.RELOAD_ACTION)
+        self.assertEqual(len(err.getvalue().splitlines()), 2)
+
+    def test_python_only_update_does_not_require_reload(self):
+        self.publish("1.0.1", "1.0.0", files={"m8.py": "# CLI changed", "m8_update.py": "# Internal change"})
+        payload = self.check("on")
+        self.assertTrue(payload["updated"] and payload["cli_changed"])
+        self.assertFalse(payload["reload_required"] or payload["reload_skills"])
+        self.assertEqual(payload["reload_files"], [])
+        self.assertIsNone(payload["action_required"])
+
+    def test_below_minimum_even_in_off_mode_or_with_dirty_checkout(self):
+        health = {**HEALTH, "min_client_version": "1.0.1"}
+        payload = self.check("off", health)
+        self.assertTrue(payload["client_below_minimum"])
+        self.assertIn("python m8.py update", payload["action_required"])
+        self.assertFalse(payload["reload_required"])
+        (self.checkout / "dirty.txt").touch()
+        with (patch.object(m8, "REPO_ROOT", self.checkout), patch.object(m8, "_http_json", return_value=health),
+              redirect_stdout(io.StringIO()) as out):
+            self.assertEqual(m8.main(["update"]), 1)
+        payload = json.loads(out.getvalue())
+        self.assertTrue(payload["client_below_minimum"])
+        self.assertIn("python m8.py update", payload["action_required"])
+
+    def real_check(self):
+        for name in ("m8.py", "m8_update.py", "download_batch.py"):
+            shutil.copyfile(m8.REPO_ROOT / name, self.source / name)
+        self.publish("1.1.1", "1.1.0")
+
+        # Let the disposable checkout launch a genuine Python CLI with the current updater.
+        self.run_git(self.checkout, "pull", "--ff-only")
+        files = {
+            "AGENTS.md": "Regra atualizada",
+            ".agents/skills/editar-video-m8/SKILL.md": "Skill atualizada",
+            ".agents/skills/editar-video-m8/references/spec-schema.md": "Referência atualizada",
+        }
+        self.publish("1.1.2", "1.1.0", files=files)
+
+        class EngineStub(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/health":
+                    response = {"status": "ok", "engine_version": "1.1.0", "min_client_version": "1.0.0"}
+                elif self.path == "/v1/satellites":
+                    response = {"rea_video": {"reachable": True}}
+                else:
+                    response = {}
+                body = json.dumps(response).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_args):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), EngineStub) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                result = subprocess.run(
+                    [sys.executable, str(self.checkout / "m8.py"), "check"], cwd=self.checkout,
+                    env={**os.environ, "M8_AUTO_UPDATE": "on", "M8_ENGINE_URL": f"http://127.0.0.1:{server.server_port}",
+                         "M8_API_KEY": "", "PYTHONDONTWRITEBYTECODE": "1"},
+                    capture_output=True, text=True, encoding="utf-8", check=True, timeout=60,
+                )
+            finally:
+                server.shutdown()
+                thread.join()
+        payload = json.loads(result.stdout)
+        self.assertEqual(list(payload)[:3], ["reload_required", "action_required", "reload_files"])
+        self.assertEqual(payload["reload_files"], sorted(files))
+        self.assertTrue(payload["ok"] and payload["updated"] and payload["tests_ok"])
+        self.assertTrue(payload["reload_skills"] and payload["reload_required"])
+        self.assertFalse(payload["cli_changed"])
+        self.assertEqual(payload["action_required"], m8_update.RELOAD_ACTION)
+        self.assertEqual(len(result.stderr.splitlines()), 2)
+        for filename, content in files.items():
+            self.assertEqual((self.checkout / filename).read_text(encoding="utf-8"), content)
+        self.assertEqual(self.run_git(self.checkout, "rev-parse", "HEAD"),
+                         self.run_git(self.source, "rev-parse", "HEAD"))
+        return result.stdout
+
+    def test_auto_update_subprocess_with_disposable_remote(self):
+        self.real_check()
 
     def test_dirty_and_branch_are_never_merged(self):
         self.publish("1.0.1", "1.0.0")

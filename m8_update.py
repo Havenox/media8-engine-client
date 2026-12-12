@@ -16,6 +16,10 @@ _SEMVER = re.compile(
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", re.ASCII,
 )
 CACHE_TTL = 300
+RELOAD_ACTION = (
+    "STOP: client updated and instructions changed. Re-read every file in reload_files "
+    "from disk BEFORE answering the user or running any other command, then state which files were reloaded."
+)
 
 
 def semver(value):
@@ -45,6 +49,29 @@ def compatible(version, health):
         )
     except (ValueError, KeyError):
         return False
+
+
+def below_minimum(version, health):
+    try:
+        return semver(version) < semver(health.get("min_client_version"))
+    except ValueError:
+        return False
+
+
+def ordered_result(result):
+    paths = result.get("reload_files", []) if result.get("updated") and result.get("reload_skills") else []
+    action = RELOAD_ACTION if paths else None
+    if not paths and result.get("client_below_minimum"):
+        action = "STOP: client below the server minimum. Run python m8.py update before using the client."
+    reason = (
+        f"updated {result['previous_client_version']} -> {result['client_version']}; "
+        f"{len(paths)} instruction file(s) changed"
+    ) if paths else None
+    return {
+        "reload_required": bool(paths), "action_required": action, "reload_files": paths,
+        "reload_reason": reason, "cli_changed": result.get("cli_changed", False),
+        **{key: value for key, value in result.items() if key != "reload_files"},
+    }
 
 
 def git(root, *args, timeout=5):
@@ -131,8 +158,8 @@ def update(root: Path, health, *, inspected=None):
             git(root, "merge-base", "--is-ancestor", old, target)
         except subprocess.CalledProcessError:
             return {**result, "status": "blocked_non_fast_forward"}
-        paths = git(root, "diff", "--name-only", old, target).splitlines()
-        reload_skills = "AGENTS.md" in paths or any(p.startswith(".agents/skills/") for p in paths)
+        paths = git(root, "diff", "--name-only", "--no-renames", "-z", f"{old}..{target}").split("\0")
+        reload_files = sorted({p for p in paths if p == "AGENTS.md" or p.startswith(".agents/skills/")})
         # A origem local fixa o objeto inspecionado. Um segundo fetch do remoto poderia trocar a versão.
         git(root, "pull", "--ff-only", ".", target, timeout=30)
         try:
@@ -147,7 +174,9 @@ def update(root: Path, health, *, inspected=None):
             **result, "status": "updated" if tests_ok else "updated_tests_failed", "updated": True,
             "previous_client_version": result["client_version"], "client_version": result["remote_version"],
             "min_server_version": result["remote_min_server_version"], "compatible": True,
-            "reload_skills": reload_skills, "tests_ok": tests_ok,
+            "reload_skills": bool(reload_files), "reload_files": reload_files,
+            "cli_changed": "m8.py" in paths, "tests_ok": tests_ok,
+            "client_below_minimum": False,
         }
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         return {"status": "update_unavailable", "updated": False, "reload_skills": False}

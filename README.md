@@ -111,4 +111,11 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 
 ## Atualizar o cliente
 
-Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto. Quando o JSON retornar `reload_skills: true`, releia `SKILL.md` antes de executar a próxima ação.
+Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
+
+**Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
+
+
+## Alterações da versão 1.1.1
+
+`check` e `update` começam o JSON com `reload_required`, `action_required` e `reload_files`. O campo `reload_skills` continua disponível e `cli_changed` indica mudança em `m8.py`. A releitura inclui as diretrizes, skills e referências alteradas. Os alertas ficam em `stderr` e `stdout` contém apenas JSON. Se a atualização começar em uma versão anterior à 1.1.1, o processo em execução ainda pode devolver só `reload_skills`. Aplique a regra de releitura acima nesse caso.
