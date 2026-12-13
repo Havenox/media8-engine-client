@@ -23,11 +23,11 @@ class TestStorageVersion(unittest.TestCase):
     def test_tier_checks_minimum_before_sending_transition(self):
         args = m8.build_parser().parse_args(["tier", "project", "--to", "WARM"])
         with patch.object(m8, "_http_json", return_value={**HEALTH, "engine_version": "1.3.0"}) as request:
-            with self.assertRaisesRegex(RuntimeError, r"1\.7\.0"):
+            with self.assertRaisesRegex(RuntimeError, r"1\.8\.0"):
                 m8.cmd_tier(args)
             request.assert_called_once_with("GET", "/health", timeout=4)
 
-        with patch.object(m8, "_http_json", side_effect=[{**HEALTH, "engine_version": "1.7.0"}, {}]) as request:
+        with patch.object(m8, "_http_json", side_effect=[{**HEALTH, "engine_version": "1.8.0"}, {}]) as request:
             with redirect_stdout(io.StringIO()):
                 self.assertEqual(m8.cmd_tier(args), 0)
             request.assert_called_with(
@@ -142,13 +142,13 @@ class TestSafeUpdate(unittest.TestCase):
         self.assertEqual(payload["status"], "up_to_date")
         self.assertIsNone(payload.get("update_error"))
 
-    def test_patch_updates_140_and_reloads_both_instruction_files(self):
-        health = {**HEALTH, "engine_version": "1.7.0"}
-        self.publish("1.4.0", "1.7.0")
+    def test_release_updates_141_and_reloads_both_instruction_files(self):
+        health = {**HEALTH, "engine_version": "1.8.0"}
+        self.publish("1.4.1", "1.7.0")
         self.run_git(self.checkout, "pull", "--ff-only")
         instructions = ["AGENTS.md", ".agents/skills/editar-video-m8/SKILL.md"]
         version = m8_update.local_version(m8.REPO_ROOT)
-        self.assertEqual(version, {"version": "1.4.1", "min_server_version": "1.7.0"})
+        self.assertEqual(version, {"version": "1.5.0", "min_server_version": "1.8.0"})
         self.publish(version["version"], version["min_server_version"],
                      files={name: (m8.REPO_ROOT / name).read_text(encoding="utf-8")
                             for name in [*instructions, "m8.py", "m8_update.py"]})
@@ -156,8 +156,8 @@ class TestSafeUpdate(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as err:
             payload = self.check("on", health)
         self.assertEqual(payload["status"], "updated")
-        self.assertEqual(payload["previous_client_version"], "1.4.0")
-        self.assertEqual(payload["client_version"], "1.4.1")
+        self.assertEqual(payload["previous_client_version"], "1.4.1")
+        self.assertEqual(payload["client_version"], "1.5.0")
         self.assertTrue(payload["compatible"] and payload["tests_ok"])
         self.assertTrue(payload["reload_required"] and payload["reload_skills"] and payload["cli_changed"])
         self.assertEqual(payload["reload_files"], sorted(instructions))

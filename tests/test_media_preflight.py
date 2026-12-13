@@ -94,7 +94,7 @@ class TestMediaPreflight(unittest.TestCase):
 
     def test_release_version_and_engine_minimum(self):
         version = json.loads((m8.REPO_ROOT / "version.json").read_text(encoding="utf-8"))
-        self.assertEqual((version["version"], version["min_server_version"]), ("1.4.1", "1.7.0"))
+        self.assertEqual((version["version"], version["min_server_version"]), ("1.5.0", "1.8.0"))
 
 
     def test_raw_and_reference_resolution_options(self):
@@ -104,9 +104,9 @@ class TestMediaPreflight(unittest.TestCase):
         stdout = io.StringIO()
         receipt = {"stored_path": "inbox/references/reference.webm", "action": "bypass",
                    "original_size": 42, "stored_size": 42, "bytes_saved": 0}
-        with redirect_stdout(stdout), patch.object(m8, "_http_json", return_value=receipt) as request:
+        with redirect_stdout(stdout), patch.object(m8, "_http_json", side_effect=[{"job_id": "save-1"}, {"status": "completed", "result": receipt}]) as request:
             self.assertEqual(m8.main(["ingest-url", "https://example.com/video", "--intent", "save_reference",
                                       "--project", "scratch", "--raw", "--ref-resolution", "1080p"]), 0)
-        body = request.call_args.args[2]
+        body = request.call_args_list[0].args[2]
         self.assertEqual((body["normalize"], body["ref_resolution"]), ("off", "1080p"))
         self.assertEqual(json.loads(stdout.getvalue()), receipt)

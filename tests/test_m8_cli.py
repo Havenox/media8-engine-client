@@ -21,7 +21,6 @@ class TestM8Cli(unittest.TestCase):
             (["ref-profiles","ref-1","--revision","2","--breakdown"],"GET","/v1/library/ref-profiles/ref-1/2/breakdown"),
             (["skills-read","demo@1.0.0"],"GET","/v1/library/skills/demo/1.0.0"),
             (["skills-list"],"GET","/v1/library/skills"),
-            (["visual-qa","demo","--capture"],"POST","/v1/projects/demo/visual-qa/capture"),
             (["brand-kit-save","new","--from-json",'{"identity_tokens":{"font":"Arial"}}'],"POST","/v1/library/brand-kits"),
             (["brand-kit-evolve","new","--reason","Ajuste","--patch-json",'{"identity_tokens":{"font":"Arial"}}'],"PATCH","/v1/library/brand-kits/new"),
         ]
@@ -200,11 +199,11 @@ class TestM8Cli(unittest.TestCase):
                 http_mock.return_value = {"job_id": "j123", "status": "queued", "batch_id": "lote10"}
                 buf = io.StringIO()
                 with redirect_stdout(buf):
-                    rc = m8.main(["render", "corte-x", "--async", "--batch", "lote10"])
+                    rc = m8.main(["render", "corte-x", "--async", "--batch", "lote10", "--request-id", "test-render"])
                 self.assertEqual(rc, 0)
                 http_mock.assert_called_with(
                     "POST",
-                    "/v1/projects/corte-x/render?async_job=true&batch_id=lote10",
+                    "/v1/projects/corte-x/render?async_job=true&request_id=test-render&batch_id=lote10",
                     {
                         "quality": "delivery",
                         "fps": None,
@@ -213,11 +212,15 @@ class TestM8Cli(unittest.TestCase):
                         "soundtrack_path": None,
                         "run_qa": True,
                     },
+                    timeout=15,
                 )
 
                 # Sync render without M8_EXPORTS_ROOT saves directly to <M8_PROJECTS_ROOT>/<slug>/prontos/
                 http_mock.reset_mock()
-                http_mock.return_value = {"qa": {"passou": True, "folha": "renders/portao.png"}}
+                http_mock.side_effect = [
+                    {"job_id": "rendered", "status": "queued"},
+                    {"status": "completed", "result": {"qa": {"passou": True, "folha": "renders/portao.png"}}},
+                ]
                 dl_calls: list[tuple[str, str, Path]] = []
 
                 def fake_dl(pid: str, remote_path: str, dest: Path) -> Path:

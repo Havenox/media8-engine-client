@@ -20,6 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from uuid import uuid4
 from pathlib import Path
 
 from download_batch import download_one, run_batch
@@ -114,14 +115,8 @@ def _default_brand_kit() -> str:
     return (os.environ.get("M8_DEFAULT_BRAND_KIT") or DEFAULT_BRAND_KIT).strip()
 
 
-def _async_query(args: argparse.Namespace) -> str:
-    params: dict[str, str] = {}
-    batch = (getattr(args, "batch", None) or "").strip()
-    if getattr(args, "async_job", False) or batch:
-        params["async_job"] = "true"
-    if batch:
-        params["batch_id"] = batch
-    return f"?{urllib.parse.urlencode(params)}" if params else ""
+def _queue_requested(args: argparse.Namespace) -> bool:
+    return bool(args.no_wait or (args.batch or "").strip() or args.request_id)
 
 
 def _parse_json_arg(raw: str | None) -> Any:
@@ -186,6 +181,101 @@ def _http_json(method: str, path: str, body: dict[str, Any] | None = None, timeo
     except urllib.error.HTTPError as exc:
         err = exc.read().decode("utf-8", errors="replace")
         raise EngineHTTPError(exc.code, path, err) from exc
+
+
+class JobWaitInterrupted(Exception):
+    """The local wait stopped without cancelling the server job."""
+
+
+def _transient_http(error: Exception) -> bool:
+    if isinstance(error, EngineHTTPError):
+        return error.status_code in (408, 429, 502, 503, 504)
+    if isinstance(error, urllib.error.URLError):
+        return not isinstance(error.reason, (ValueError, PermissionError))
+    return isinstance(error, (TimeoutError, ConnectionError, http.client.RemoteDisconnected))
+
+
+def _retry_request(send, *, before_retry=None):
+    for delay in (0.0, 0.5, 1.0):
+        if delay:
+            time.sleep(delay)
+        try:
+            return send()
+        except (EngineHTTPError, OSError, http.client.RemoteDisconnected) as exc:
+            if not _transient_http(exc) or delay == 1.0:
+                raise
+            if delay == 0.0 and before_retry is not None:
+                before_retry()
+
+
+def _confirm_idempotent_server() -> None:
+    health = _http_json("GET", "/health", timeout=4)
+    try:
+        supported = m8_update.semver(health.get("engine_version")) >= m8_update.semver("1.8.0")
+    except ValueError:
+        supported = False
+    if not supported:
+        raise ValueError("Submissão incerta. Confirme o estado do job antes de reenviar. A repetição segura exige engine 1.8.0.")
+
+
+def _wait_job(job_id: str) -> dict[str, Any]:
+    route = f"/v1/jobs/{urllib.parse.quote(job_id, safe='')}"
+    previous = None
+    delay = 0.5
+    try:
+        while True:
+            job = _retry_request(lambda: _http_json("GET", route, timeout=10))
+            status = job.get("status")
+            result = job.get("result")
+            if status == "completed":
+                if not isinstance(result, dict):
+                    raise RuntimeError(f"Job {job_id} concluído sem resultado JSON.")
+                return result
+            if status in ("failed", "cancelled"):
+                if isinstance(result, dict) and isinstance(result.get("status_code"), int):
+                    detail = result.get("detail", {key: value for key, value in result.items() if key != "status_code"})
+                    raise EngineHTTPError(result["status_code"], route, json.dumps({"detail": detail}, ensure_ascii=False))
+                raise RuntimeError(f"Job {job_id} {status}. {job.get('error') or 'Consulte o status do job.'}")
+            if status not in ("queued", "waiting_resource", "running", "cancelling"):
+                raise RuntimeError(f"Estado desconhecido para job {job_id}.")
+            snapshot = (status, job.get("stage"), job.get("progress"))
+            if snapshot != previous:
+                print(f"Job {job_id} · {status} · {snapshot[1] or '-'}"
+                      + (f" · {json.dumps(snapshot[2], ensure_ascii=False)}" if snapshot[2] is not None else ""),
+                      file=sys.stderr, flush=True)
+                previous = snapshot
+                delay = 0.5
+            time.sleep(delay)
+            delay = min(2.0, delay * 2)
+    except KeyboardInterrupt:
+        print(f"Espera interrompida para job {job_id}. Acompanhe com python m8.py job {job_id}. "
+              f"Para cancelar, execute python m8.py cancel {job_id}.", file=sys.stderr, flush=True)
+        raise JobWaitInterrupted from None
+
+
+def _heavy_job(args: argparse.Namespace, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    request_id = args.request_id if args.request_id is not None else uuid4().hex
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", request_id):
+        raise ValueError("--request-id inválido.")
+    query = {"async_job": "true", "request_id": request_id}
+    batch = (args.batch or "").strip()
+    if batch:
+        query["batch_id"] = batch
+    route = f"{path}?{urllib.parse.urlencode(query)}"
+    try:
+        ticket = _retry_request(lambda: _http_json("POST", route, body, timeout=15),
+                                before_retry=_confirm_idempotent_server)
+    except (EngineHTTPError, OSError, http.client.RemoteDisconnected) as exc:
+        if not _transient_http(exc):
+            raise
+        raise RuntimeError(f"Submissão incerta. Repita com --request-id {request_id}.") from exc
+    job_id = ticket.get("job_id")
+    if not job_id:
+        raise RuntimeError(f"A engine não devolveu o ticket de job para {path}.")
+    print(f"Job {job_id} aceito.", file=sys.stderr, flush=True)
+    if args.no_wait or batch:
+        return ticket
+    return _wait_job(job_id)
 
 
 def _sha256_file(path: Path) -> str:
@@ -590,8 +680,17 @@ def cmd_upload_project(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_projects(_args: argparse.Namespace) -> int:
-    _emit(_http_json("GET", "/v1/projects"))
+def cmd_projects(args: argparse.Namespace) -> int:
+    query = urllib.parse.urlencode({"tier": args.tier, "include_sizes": str(args.sizes).lower()})
+    payload = _http_json("GET", f"/v1/projects?{query}")
+    if payload.get("degraded"):
+        tiers = ", ".join(payload.get("unavailable_tiers", []))
+        print(f"Catálogo degradado. Tiers indisponíveis: {tiers}. {payload.get('storage_warning', '')}", file=sys.stderr)
+    for project in payload.get("projects", []):
+        if project.get("sizes_partial") or project.get("unreadable_entries"):
+            print(f"{project['project_id']}: {project.get('unreadable_entries', 0)} entradas ilegíveis.",
+                  file=sys.stderr)
+    _emit(payload)
     return 0
 
 
@@ -672,7 +771,7 @@ def cmd_wave_cut(args: argparse.Namespace) -> int:
     body: dict[str, Any] = {"edl_manual": edl, "grade": args.grade, "crf": args.crf, "fps": args.fps}
     if args.limiar is not None:
         body["limiar"] = args.limiar
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/wave-cut{_async_query(args)}", body))
+    _emit(_heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/wave-cut", body))
     return 0
 
 
@@ -684,7 +783,7 @@ def cmd_transcribe(args: argparse.Namespace) -> int:
         "align": True,
         "align_wave": not args.no_wave_align,
     }
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/transcribe{_async_query(args)}", body)
+    res = _heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/transcribe", body)
     if res.get("job_id"):
         _emit(res)
         return 0
@@ -739,11 +838,7 @@ def cmd_words(args: argparse.Namespace) -> int:
 
 def cmd_rea_analyze(args: argparse.Namespace) -> int:
     _emit(
-        _http_json(
-            "POST",
-            f"/v1/rea/analyze{_async_query(args)}",
-            {"project_id": args.project_id, "rel_path": args.ref, "lang": args.lang},
-        )
+        _heavy_job(args, "/v1/rea/analyze", {"project_id": args.project_id, "rel_path": args.ref, "lang": args.lang})
     )
     return 0
 
@@ -767,7 +862,7 @@ def cmd_slice_broll(args: argparse.Namespace) -> int:
         "width": args.width,
         "fps": args.fps,
     }
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/assets/slice-broll{_async_query(args)}", body))
+    _emit(_heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/assets/slice-broll", body))
     return 0
 
 
@@ -800,7 +895,7 @@ def cmd_cutout(args: argparse.Namespace) -> int:
         "morph_close_px": args.morph_close,
         "fill_holes_max_area": args.fill_holes,
     }
-    _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/cutout{_async_query(args)}", body))
+    _emit(_heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/cutout", body))
     return 0
 
 
@@ -1127,10 +1222,12 @@ def cmd_skills_catalog(args):
 
 def cmd_visual_qa(args):
     root="/v1/projects/"+urllib.parse.quote(args.project_id,safe="")+"/visual-qa"
+    if not args.capture and _queue_requested(args):
+        raise ValueError("As opções de fila só se aplicam a visual-qa --capture.")
     if args.verdict:
         _emit(_http_json("POST",root+"/verdict",_parse_json_arg(args.verdict)))
     elif args.capture:
-        _emit(_http_json("POST",root+"/capture",{}))
+        _emit(_heavy_job(args, root+"/capture", {}))
     else:
         _emit(_http_json("GET",root+"/artifacts"))
     return 0
@@ -1191,7 +1288,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     if getattr(args, "authorization_note", None):
         body["authorization_note"] = args.authorization_note
     try:
-        res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/render{_async_query(args)}", body)
+        res = _heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/render", body)
     except EngineHTTPError as exc:
         if exc.status_code != 409 or not isinstance(exc.detail, dict):
             raise
@@ -1217,7 +1314,7 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_qa(args: argparse.Namespace) -> int:
     body = {"video_rel": args.video, "fps": args.fps, "ajustar_volume": False if args.no_volume_adjust else None}
-    res = _http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/qa{_async_query(args)}", body)
+    res = _heavy_job(args, f"/v1/projects/{urllib.parse.quote(args.project_id)}/qa", body)
     if res.get("job_id"):
         _emit(res)
         return 0
@@ -1309,11 +1406,14 @@ def cmd_ingest_url(args: argparse.Namespace) -> int:
     elif args.normalize != "auto" or args.ref_resolution != "720p":
         raise ValueError("--raw, --normalize e --ref-resolution se aplicam aos intents save_* do projeto.")
 
-    if args.intent != "return":
-        _emit(_http_json("POST", f"/v1/ingest-url{_async_query(args)}", body, timeout=1800))
+    if args.intent not in ("inspect", "return"):
+        _emit(_heavy_job(args, "/v1/ingest-url", body))
         return 0
-    if _async_query(args):
-        raise ValueError("--async/--batch não é compatível com --intent return.")
+    if _queue_requested(args):
+        raise ValueError("As opções de fila só se aplicam a --intent rea_analyze ou save_*.")
+    if args.intent == "inspect":
+        _emit(_http_json("POST", "/v1/ingest-url", body, timeout=1800))
+        return 0
 
     if args.out:
         dest = Path(args.out).expanduser().resolve()
@@ -1342,8 +1442,10 @@ def cmd_download_batch(args: argparse.Namespace) -> int:
 
 
 def _add_async_flags(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--async", dest="async_job", action="store_true", help="Enfileira na GPU/RAM sem bloquear HTTP.")
-    p.add_argument("--batch", help="Agrupa o job assíncrono em um batch_id monitorável via batch-wait.")
+    p.add_argument("--no-wait", "--async", dest="no_wait", action="store_true",
+                   help="Devolve o ticket imediatamente. O padrão acompanha o job até concluir.")
+    p.add_argument("--batch", help="Devolve o ticket e agrupa o job para batch-wait.")
+    p.add_argument("--request-id", help="Reutiliza o identificador de uma submissão anterior do mesmo pedido.")
 
 
 def _add_portaria_flags(parser: argparse.ArgumentParser) -> None:
@@ -1379,6 +1481,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.set_defaults(func=cmd_scan)
 
     pr = sub.add_parser("projects")
+    pr.add_argument("--tier", choices=("all", "hot", "warm", "cold"), default="all")
+    pr.add_argument("--sizes", action="store_true", help="Inclui tamanhos e subtotais.")
     pr.set_defaults(func=cmd_projects)
 
     ini = sub.add_parser("init")
@@ -1532,6 +1636,7 @@ def build_parser() -> argparse.ArgumentParser:
     action=vq.add_mutually_exclusive_group()
     action.add_argument("--capture",action="store_true")
     action.add_argument("--verdict")
+    _add_async_flags(vq)
     vq.set_defaults(func=cmd_visual_qa)
     sk = sub.add_parser("skills-install")
     source = sk.add_mutually_exclusive_group(required=True)
@@ -1748,6 +1853,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _load_env()
         return args.func(args)
+    except JobWaitInterrupted:
+        return 130
     except Exception as exc:
         if args.func in (cmd_check, cmd_update):
             _emit_update_result({"error": str(exc), "updated": False, "reload_skills": False})
