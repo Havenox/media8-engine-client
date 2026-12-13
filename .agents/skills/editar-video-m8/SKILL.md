@@ -20,11 +20,21 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
+Se o JSON de `check` ou `update` retornar `status: "update_check_unavailable"` ou outra falha na verificação remota, avise o operador em uma linha e cite `update_error` quando presente. Se o pedido depender de comandos ou contratos ausentes na CLI local para a `engine_version` reportada, pare e peça ao operador para executar `python m8.py update` com acesso ao remoto. Use a CLI ou o MCP conforme o contrato disponível, sem improvisar chamadas HTTP diretas.
+
 ## Descobrir projeto e modo
 
 1. Rode `python m8.py check`. **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico. Use `scan` para a raiz configurada ou `scan <pasta> --single` para uma pasta indicada. Confirme o slug quando houver mais de um candidato.
-2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Use `drive-scan` para links do Google Drive e `ingest-url` para os demais links.
+2. Use `upload-project <slug> <pasta>` para enviar `brutos → inbox`, `assets → hf/assets` e arquivos em `referencias → inbox/references`. Os vídeos seguem pela CLI com upload em streaming. Para links, siga o fluxo de descoberta abaixo.
 3. O modo padrão é revisão no Studio antes do render. Use autopilot somente sob pedido explícito. Em lote, use `--async --batch <lote>` nos comandos pesados e `batch-wait <lote>` entre etapas dependentes. Um job HTTP concluído pode devolver `mask_review_required`. Confira o resultado.
+
+## Descobrir mídia e referências por URL
+
+**Nunca use busca na web (`web_search`)** para descobrir título, canal, duração, metadados ou conteúdo de links de vídeo (YouTube, Instagram, TikTok, Vimeo e afins) ou do Google Drive. Após `python m8.py check`, siga o fluxo correspondente.
+
+- **Para inspecionar, validar ou desambiguar links de vídeo**, use sempre `python m8.py ingest-url "<url>" --intent inspect` ou `m8_ingest_url` com `intent="inspect"`. A consulta vai direto ao satélite `m8-media-downloader` e pode identificar vídeos não listados ou recém-publicados.
+- **Para arquivos e pastas do Google Drive**, use sempre `python m8.py drive-scan <slug> --link "<url>"` ou `m8_drive_scan`. Nunca use `ingest-url` para links do Drive.
+- **Para links ambíguos ou divergentes**, compare o texto Markdown com o destino real (`href`). Inspecione os candidatos com a ferramenta nativa apropriada antes de perguntar ao operador qual referência usar.
 
 ## Importar a partir do Google Drive
 
@@ -51,7 +61,7 @@ Aplique **GPU / CUDA / NVENC FIRST** nos encodes elegíveis. O gateway usa Full 
 
 A configuração efetiva parte de **um** `edit-preset`. O `Brand-Kit` aplica `identity_tokens` e `editorial_defaults` da categoria selecionada. `locked_params` bloqueia defaults editoriais conflitantes do kit. `overrides` explícitos do projeto entram por último. Para alterar um campo travado ou um token de identidade do kit, informe `override_reason`. Confira `field_provenance` em `recipe/resolved-config.json`. Preserve as versões da receita ao iterar. Para reutilizar um novo estilo, derive um novo ID ou versão com `m8_edit_preset_save(document, parent)`; o pai permanece disponível.
 
-**Referência por URL.** Consulte `m8_ref_profiles_list(platform, stable_id)` se conhecer o identificador da publicação. Caso contrário, use `m8_ingest_url` / `ingest-url "URL" --project <slug> --intent rea_analyze`. O servidor identifica a publicação, a variante e a compatibilidade da análise. **Referência por arquivo.** Consulte por SHA-256 se conhecido ou use `m8_rea_analyze_reference` / `rea-analyze <slug> --ref inbox/references/ref.mp4`. Leia o índice com `m8_ref_profile_read(profile_id, revision)`; peça o breakdown completo com `pointer=""` ou recupere só o trecho necessário por JSON Pointer. Os eventos de sincronização são da mídia alvo.
+**Referência por URL.** Para vídeos, rode `python m8.py ingest-url "<url>" --intent inspect` ou `m8_ingest_url` com `intent="inspect"` para verificar os metadados antes de usar `rea_analyze` ou confirmar a referência com o editor. Consulte `m8_ref_profiles_list(platform, stable_id)` se conhecer o identificador da publicação. Caso contrário, use `m8_ingest_url` / `ingest-url "URL" --project <slug> --intent rea_analyze`. O servidor identifica a publicação, a variante e a compatibilidade da análise. **Referência por arquivo.** Consulte por SHA-256 se conhecido ou use `m8_rea_analyze_reference` / `rea-analyze <slug> --ref inbox/references/ref.mp4`. Leia o índice com `m8_ref_profile_read(profile_id, revision)`; peça o breakdown completo com `pointer=""` ou recupere só o trecho necessário por JSON Pointer. Os eventos de sincronização são da mídia alvo.
 
 ## Engenharia reversa de séries
 
