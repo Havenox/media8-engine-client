@@ -88,6 +88,83 @@ class TestSafeUpdate(unittest.TestCase):
             self.assertEqual(m8.main(["check"]), 0)
         return json.loads(out.getvalue())
 
+    def test_unavailable_fetch_reports_reason_for_check_and_update(self):
+        missing = self.root / "missing-remote"
+        self.run_git(self.checkout, "remote", "set-url", "origin", str(missing))
+
+        with redirect_stderr(io.StringIO()) as err:
+            payload = self.check("on")
+        self.assertEqual(payload["status"], "update_check_unavailable")
+        self.assertIn("does not appear to be a git repository", payload["update_error"])
+        self.assertNotIn(str(missing), payload["update_error"])
+        self.assertEqual(err.getvalue().splitlines(), [
+            f"update_check_unavailable: {payload['update_error']}",
+        ])
+
+        with (patch.object(m8, "REPO_ROOT", self.checkout),
+              patch.object(m8, "_http_json", return_value=HEALTH),
+              redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err):
+            self.assertEqual(m8.main(["update"]), 1)
+        self.assertEqual(json.loads(out.getvalue())["update_error"], payload["update_error"])
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+
+    def test_unavailable_fetch_redacts_credentials_and_limits_diagnostic(self):
+        git = m8_update.git
+        detail = (
+            "\n fatal: unable to access 'https://private-user:plain-secret@example.invalid/private"
+            "/repo?access_token=query-secret': Authentication failed; "
+            "ghp_example_fake github_pat_example_fake Bearer bearer-example "
+            "'C:\\Users\\Private Name\\vault' arbitrary-value " + "x" * 200 +
+            "\nSecond line"
+        )
+
+        def fail_fetch(root, *args, **kwargs):
+            if args[0] == "fetch":
+                raise subprocess.CalledProcessError(128, args, stderr=detail)
+            return git(root, *args, **kwargs)
+
+        with (patch.object(m8_update, "git", side_effect=fail_fetch),
+              patch.dict(os.environ, {"M8_API_KEY": "arbitrary-value"}),
+              redirect_stderr(io.StringIO()) as err):
+            payload = self.check("notify")
+        self.assertEqual(payload["status"], "update_check_unavailable")
+        message = payload["update_error"]
+        self.assertIn("https://***@example.invalid/***", message)
+        self.assertIn("Authentication failed", message)
+        self.assertEqual(len(message), 200)
+        emitted = json.dumps(payload) + err.getvalue()
+        for secret in ("plain-secret", "private-user", "/private", "query-secret", "ghp_",
+                       "github_pat_", "bearer-example", "Private Name", "arbitrary-value", "Second line"):
+            self.assertNotIn(secret, emitted)
+
+    def test_successful_update_checks_have_no_diagnostic(self):
+        payload = self.check("notify")
+        self.assertEqual(payload["status"], "up_to_date")
+        self.assertIsNone(payload.get("update_error"))
+
+    def test_patch_updates_140_and_reloads_both_instruction_files(self):
+        health = {**HEALTH, "engine_version": "1.7.0"}
+        self.publish("1.4.0", "1.7.0")
+        self.run_git(self.checkout, "pull", "--ff-only")
+        instructions = ["AGENTS.md", ".agents/skills/editar-video-m8/SKILL.md"]
+        version = m8_update.local_version(m8.REPO_ROOT)
+        self.assertEqual(version, {"version": "1.4.1", "min_server_version": "1.7.0"})
+        self.publish(version["version"], version["min_server_version"],
+                     files={name: (m8.REPO_ROOT / name).read_text(encoding="utf-8")
+                            for name in [*instructions, "m8.py", "m8_update.py"]})
+
+        with redirect_stderr(io.StringIO()) as err:
+            payload = self.check("on", health)
+        self.assertEqual(payload["status"], "updated")
+        self.assertEqual(payload["previous_client_version"], "1.4.0")
+        self.assertEqual(payload["client_version"], "1.4.1")
+        self.assertTrue(payload["compatible"] and payload["tests_ok"])
+        self.assertTrue(payload["reload_required"] and payload["reload_skills"] and payload["cli_changed"])
+        self.assertEqual(payload["reload_files"], sorted(instructions))
+        self.assertEqual(payload["action_required"], m8_update.RELOAD_ACTION)
+        self.assertIn("STOP", err.getvalue())
+        self.assertIsNone(payload.get("update_error"))
+
     def test_versions_and_forward_release_gate(self):
         self.assertLess(m8_update.semver("1.0.0-rc.3"), m8_update.semver("1.0.0"))
         self.assertLess(m8_update.semver("1.0.9"), m8_update.semver("1.0.10"))

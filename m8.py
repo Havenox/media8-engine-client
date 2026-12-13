@@ -378,6 +378,8 @@ def _emit_update_result(result: dict) -> None:
     if payload["reload_required"]:
         print("STOP: reload the updated instructions before replying or running another command.", file=sys.stderr)
         print("See reload_files in the JSON and confirm which files were reloaded.", file=sys.stderr)
+    elif payload.get("update_error"):
+        print(f"{payload['status']}: {payload['update_error']}", file=sys.stderr)
     _emit(payload)
 
 

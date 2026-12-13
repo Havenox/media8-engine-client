@@ -119,6 +119,48 @@ def candidate(root, *, timeout, cache_key=None):
     return record
 
 
+_REMOTE_URL = re.compile(r'''[a-z][a-z0-9+.-]*://[^\s'"<>]+''', re.IGNORECASE)
+_SENSITIVE_ENV = re.compile(r"KEY|TOKEN|SECRET|PASS(?:WORD|WD|PHRASE)?|CREDENTIAL|AUTH", re.IGNORECASE)
+_SECRET_TEXT = re.compile(
+    r"\b(?:gh[pousr]_[\w-]+|github_pat_[\w-]+)\b"
+    r"|\b(?:Bearer|Basic)[ \t]+[^\s,;'\"<>]+"
+    r'''|\b(?:[\w-]*token|[\w-]*password|[\w-]*secret|[\w-]*api[_-]?key)'''
+    r'''\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)''',
+    re.IGNORECASE,
+)
+_ABSOLUTE_PATH = re.compile(
+    r'''(?i)(?<![\w:/])(?:["'](?:[a-z]:[\\/]|[\\/])[^"'\r\n]+["']'''
+    r'''|(?:[a-z]:[\\/]|[\\/])[^\s'"><,;]+)'''
+)
+_SCP_REMOTE = re.compile(r'''(?<![\w/:*])[^@:/\s'"]+@([\w.-]+):[^\s'"<>]*''')
+
+
+def _redact_remote_url(match):
+    scheme, _, rest = match.group().partition("://")
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    _, at, host = authority.rpartition("@")
+    suffix = "/***" if len(authority) < len(rest) else ""
+    return f"{scheme}://{'***@' if at else ''}{host}{suffix}"
+
+
+def _update_error(exc):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "Tempo limite excedido ao consultar ou atualizar o repositório Git."
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = exc.stderr or f"Git terminou com código {exc.returncode}."
+    else:
+        detail = str(exc)
+    for name, value in os.environ.items():
+        if value and _SENSITIVE_ENV.search(name):
+            detail = detail.replace(value, "***")
+    line = next((line.strip() for line in detail.splitlines() if line.strip()), "")
+    line = _ABSOLUTE_PATH.sub("***", line)
+    line = _REMOTE_URL.sub(_redact_remote_url, line)
+    line = _SECRET_TEXT.sub("***", line)
+    line = _SCP_REMOTE.sub(r"***@\1:***", line)
+    return line[:200] or "Falha ao consultar ou atualizar o repositório Git."
+
+
 def inspect(root, health, *, timeout=5, cache_key=None):
     installed = local_version(root)
     result = {
@@ -139,8 +181,8 @@ def inspect(root, health, *, timeout=5, cache_key=None):
         if remote["commit"] == remote["local_commit"]:
             return {**result, "status": "up_to_date"}
         return {**result, "status": "update_available", "commit": remote["commit"], "local_commit": remote["local_commit"]}
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
-        return {**result, "status": "update_check_unavailable"}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        return {**result, "status": "update_check_unavailable", "update_error": _update_error(exc)}
 
 
 def update(root: Path, health, *, inspected=None):
@@ -178,5 +220,8 @@ def update(root: Path, health, *, inspected=None):
             "cli_changed": "m8.py" in paths, "tests_ok": tests_ok,
             "client_below_minimum": False,
         }
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
-        return {"status": "update_unavailable", "updated": False, "reload_skills": False}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        return {
+            "status": "update_unavailable", "updated": False, "reload_skills": False,
+            "update_error": _update_error(exc),
+        }

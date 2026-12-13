@@ -92,9 +92,9 @@ class TestMediaPreflight(unittest.TestCase):
         })
         self.assertEqual(preflights[0], preflights[1])
 
-    def test_release_requires_engine_160(self):
+    def test_release_version_and_engine_minimum(self):
         version = json.loads((m8.REPO_ROOT / "version.json").read_text(encoding="utf-8"))
-        self.assertEqual((version["version"], version["min_server_version"]), ("1.4.0", "1.7.0"))
+        self.assertEqual((version["version"], version["min_server_version"]), ("1.4.1", "1.7.0"))
 
 
     def test_raw_and_reference_resolution_options(self):
