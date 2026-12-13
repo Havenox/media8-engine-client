@@ -60,9 +60,10 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 | `ingest-url <url> --intent ...` | Baixa vídeo da internet direto no servidor sem deixar lixo no downloader. |
 | `brand-kits [kit_id]` · `brand-kit-save` · `brand-kit-evolve` | Lista, cria e evolui Brand Kits vivos com versionamento e changelog. |
 | `feedback <slug>` | Registra/lista ajustes do projeto e promove regras para um Brand Kit. |
-| `wave-cut` · `transcribe` · `slice-broll` · `cutout` · `rea-analyze` | Suportam `--async --batch <id>` para fila inteligente em lote. |
+| `wave-cut` · `transcribe` · `slice-broll` · `cutout` · `rea-analyze` | Enfileiram e aguardam o resultado. Use `--batch <id>` ou `--no-wait` para receber o ticket imediatamente. |
 | `compile <slug> --spec spec.json` | Compila projeto para HyperFrames preservando cenas `"locked": true`. |
-| `render <slug>` · `qa <slug>` | Suportam `--async --batch <id>` e `--out-dir`; baixa `final.mp4` para `<projeto>/prontos/`. |
+| `render <slug>` · `qa <slug>` | Aguardam o job e preservam os downloads de entrega e QA. |
+| `projects [--tier all\|hot\|warm\|cold] [--sizes]` | Lista o catálogo sem tamanhos por padrão. |
 | `scheduler` · `jobs` · `job <id>` · `batch-wait <id>` | Monitora fila GPU/RAM, status de jobs e aguarda lotes multi-projeto. |
 | `storage` · `tier` · `hydrate-check` · `purge-total` | Em S3, WARM v2 preserva a árvore visível inteira, incluindo `inbox/`. A volta para HOT retém a geração de rollback. COLD v2 guarda a receita e, por padrão, os renders nos caminhos originais. `hydrate-check` confere originais esperados, sobretudo em COLD e no legado v1. |
 
@@ -115,6 +116,12 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
+
+## Alterações da versão 1.5.0
+
+A CLI exige engine 1.8.0. Comandos pesados enfileiram e aguardam o resultado, inclusive `visual-qa --capture` e os intents `rea_analyze` e `save_*` de `ingest-url`. Use `--no-wait`, `--batch <id>` ou o alias legado `--async` para obter só o ticket. `inspect` continua síncrono e `return` continua em streaming. Para reenviar uma submissão incerta, repita o pedido com o mesmo `--request-id`.
+
+Ctrl+C encerra a espera local. O job continua no servidor e a CLI imprime como consultá-lo com `python m8.py job <id>` ou solicitar cancelamento com `python m8.py cancel <id>`.
 
 ## Alterações da versão 1.1.2
 

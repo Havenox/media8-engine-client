@@ -15,9 +15,13 @@
    - **Macro-Fase 1 (Preparo + Compilação):** corta na onda, transcreve, gera B-rolls/recortes 2.5D, compila no `scene-builder` e entrega o link do Studio (`http://192.168.18.18:3010/#project/<slug>`) para aprovação humana **antes** de renderizar.
    - **Macro-Fase 2 (Render GPU + QA + Entrega):** só inicia após aprovação no Studio (ou se o usuário pedir modo automático no prompt inicial). Salva `final.mp4` em `<projeto>/prontos/` (ou `M8_EXPORTS_ROOT`).
 5. **Brand Kit vivo & Feedback Ledger:** mudanças visuais pedidas pelo usuário devem ser registradas em `python m8.py feedback <slug> ...`. Ajustes pontuais ficam no projeto; regras permanentes evoluem o Brand Kit via `feedback --scope brand_kit --promote-kit <kit>` ou `brand-kit-evolve`.
-6. **Lotes multi-projeto (10+ projetos):** dispare etapas pesadas (`transcribe`, `cutout`, `rea-analyze`, `render`, `qa`, `wave-cut`, `slice-broll`) com `--async --batch <lote>` e aguarde com `python m8.py batch-wait <lote>`. Nunca rode downloads/renders pesados síncronos concorrendo sem o scheduler do servidor.
+6. **Lotes multi-projeto (10+ projetos):** dispare etapas pesadas (`transcribe`, `cutout`, `rea-analyze`, `render`, `qa`, `wave-cut`, `slice-broll`) com `--batch <lote>` e aguarde com `python m8.py batch-wait <lote>`. Nunca rode downloads/renders pesados síncronos concorrendo sem o scheduler do servidor.
 7. **Preservar `"locked": true`:** jamais passe `--overwrite-locked` em recompilações se houver cenas ajustadas manualmente no Studio, a menos que o usuário autorize explicitamente.
 8. **Nunca** execute `purge-total` sem confirmação explícita do usuário repetindo o slug exato do projeto.
+
+Comandos pesados da CLI entram na fila por padrão e aguardam o resultado automaticamente. Use `--no-wait` para obter só o ticket ou `--batch <lote>` para coordenar disparos em paralelo. Durante a espera, Ctrl+C encerra a CLI e mantém o job no servidor. Acompanhe com `python m8.py job <id>` e cancele explicitamente com `python m8.py cancel <id>`.
+
+O comando `python m8.py projects` lista os projetos sem calcular tamanhos. Use `--tier {all,hot,warm,cold}` para selecionar o tier e `--sizes` para calcular os MBs. Confira avisos de tamanhos parciais e tiers indisponíveis.
 
 ## Armazenamento S3
 

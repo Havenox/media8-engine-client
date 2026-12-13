@@ -161,3 +161,10 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
+
+
+## Projetos e fila de mídia
+
+`python m8.py projects` lista o catálogo sem calcular tamanhos. Use `--tier hot`, `--tier warm` ou `--tier cold` para filtrar e `--sizes` para ver os MBs. Confira no terminal os avisos de tamanhos parciais e tiers indisponíveis.
+
+Os comandos pesados já enfileiram e aguardam o resultado. Em paralelo, use `--batch <lote>` com `batch-wait <lote>` ou `--no-wait` para receber o ticket. Ctrl+C encerra sua espera e mantém o job. Use `python m8.py job <id>` para acompanhar ou `python m8.py cancel <id>` para solicitar o cancelamento.
