@@ -168,3 +168,7 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 `python m8.py projects` lista o catálogo sem calcular tamanhos. Use `--tier hot`, `--tier warm` ou `--tier cold` para filtrar e `--sizes` para ver os MBs. Confira no terminal os avisos de tamanhos parciais e tiers indisponíveis.
 
 Os comandos pesados já enfileiram e aguardam o resultado. Em paralelo, use `--batch <lote>` com `batch-wait <lote>` ou `--no-wait` para receber o ticket. Ctrl+C encerra sua espera e mantém o job. Use `python m8.py job <id>` para acompanhar ou `python m8.py cancel <id>` para solicitar o cancelamento.
+
+## Voz, narração e dublagem (`m8.py voice`)
+
+Use `python m8.py voice generate --project <slug> --brand-kit <kit> --text "..."` para gerar narração aplicando voz, efeitos e glossário fonético do Brand Kit. Use `voice dub` para dublar vídeos do projeto e `voice stories` para montar diálogos multi-track. Comandos pesados aceitam `--request-id`, `--batch` e `--no-wait`. [Comandos completos no README](README.md#alterações-da-versão-160).

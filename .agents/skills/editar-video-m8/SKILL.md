@@ -102,3 +102,15 @@ A Portaria pode armazenar vídeos pesados em H.264, vídeos transparentes em Web
 Use `--raw` ou `--normalize off` para conservar os bytes da entrada. Para referências com texto pequeno, selecione `--ref-resolution 1080p`. O padrão é 720p.
 
 Nos campos da cena relativos a `hf/`, converta o caminho publicado para essa base. Para `stored_path=hf/assets/capa.webp`, use `assets/capa.webp` em `bg_src`. Preserve a extensão devolvida pela engine.
+
+## Narração, Clonagem de Voz e Dublagem (`m8-voicebox`)
+
+Quando o vídeo precisar de narração sintetizada, clonagem de voz de referência, efeitos `pedalboard`, timeline multi-voz (*Stories*) ou dublagem de vídeo:
+
+1. **Consultar `Brand-Kit.voice` antes de narrar:** se o projeto usar um `Brand-Kit`, passe `brand_kit_id` em `m8_voice_generate` (ou `--brand-kit <id>` em `m8.py voice generate`). A engine aplica automaticamente perfil de voz, engine/tamanho, `instruct`, preset de efeitos `pedalboard` e `phonetic_glossary` (pronúncia correta de nomes e termos estrangeiros).
+2. **Regra de destino na Portaria:**
+   - **Fala-mãe do vídeo** (vai guiar cortes e legendas via `wave-cut` + `whisperx`): envie para `target="inbox"` (`stored_path` vira `.flac` lossless na Portaria para máxima precisão de palavra).
+   - **Inserção, narração secundária, voz de overlay ou exportação de Story/Dublagem:** envie para `target="hf_assets"`, `subdir="voice"` (ou `"dub"`), recebendo `.ogg` Opus pronto para `hf/` (`assets/voice/...`).
+3. **Clonagem e efeitos zero-copy:** use `m8_voice_profiles(action="add_sample", project_id=..., relative_path=...)` para extrair amostra direto de um bruto HOT (`/data/m8studio:ro`, sem re-upload). Use `m8_voice_effects(action="apply_to_project_audio")` para aplicar compressor/HPF/delay/pitch em qualquer faixa sem regenerar TTS.
+4. **Efemeridade:** mantenha `ephemeral=True` (padrão) nas gerações da engine — apenas os arquivos publicados no projeto permanecem, mantendo o satélite limpo.
+5. **Tools MCP e CLI equivalentes:** `m8_voice_models`, `m8_voice_profiles`, `m8_voice_generate`, `m8_voice_effects`, `m8_voice_stories`, `m8_voice_dub`, `m8_voice_captures` e grupo `python m8.py voice ...`.

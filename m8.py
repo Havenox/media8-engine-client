@@ -27,6 +27,7 @@ from download_batch import download_one, run_batch
 from typing import Any
 
 import m8_update
+import voice_cli
 
 REPO_ROOT = Path(__file__).resolve().parent
 ENV_FILE = REPO_ROOT / ".env"
@@ -1843,6 +1844,13 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--concurrency", type=int, default=3)
     batch.add_argument("--resume", action=argparse.BooleanOptionalAction, default=True)
     batch.set_defaults(func=cmd_download_batch)
+
+    voice_cli.register_voice_subparser(
+        sub,
+        _add_async_flags,
+        _add_portaria_flags,
+        deps={"http_json": _http_json, "emit": _emit, "heavy_job": _heavy_job},
+    )
 
     return p
 

@@ -59,6 +59,7 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 | `upload-project <slug> <pasta>` | Inicializa projeto e envia `brutos/`, `assets/` e `referencias/` via streaming SHA-256. |
 | `ingest-url <url> --intent ...` | Baixa vídeo da internet direto no servidor sem deixar lixo no downloader. |
 | `brand-kits [kit_id]` · `brand-kit-save` · `brand-kit-evolve` | Lista, cria e evolui Brand Kits vivos com versionamento e changelog. |
+| `voice <grupo> ...` | Modelos, perfis/clonagem, geração TTS (`Brand-Kit.voice`), efeitos `pedalboard`, Stories, dublagem zero-copy e capturas via `m8-voicebox`. |
 | `feedback <slug>` | Registra/lista ajustes do projeto e promove regras para um Brand Kit. |
 | `wave-cut` · `transcribe` · `slice-broll` · `cutout` · `rea-analyze` | Enfileiram e aguardam o resultado. Use `--batch <id>` ou `--no-wait` para receber o ticket imediatamente. |
 | `compile <slug> --spec spec.json` | Compila projeto para HyperFrames preservando cenas `"locked": true`. |
@@ -116,6 +117,10 @@ Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atu
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
+
+## Alterações da versão 1.6.0
+
+Exige engine `1.9.0`. Adiciona o grupo `python m8.py voice ...` (`models`, `profiles`, `generate`, `effects`, `stories`, `dub`, `captures`) integrado ao satélite `m8-voicebox` (`7/7` satélites no `check`), mantendo `request_id` idempotente, polling transparente e `Ctrl+C` seguro (Plano 017), entrega automática na Portaria (`inbox` FLAC / `hf_assets` Opus) e resolução de `Brand-Kit.voice` com glossário fonético.
 
 ## Alterações da versão 1.5.0
 

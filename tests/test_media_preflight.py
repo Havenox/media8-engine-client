@@ -94,7 +94,7 @@ class TestMediaPreflight(unittest.TestCase):
 
     def test_release_version_and_engine_minimum(self):
         version = json.loads((m8.REPO_ROOT / "version.json").read_text(encoding="utf-8"))
-        self.assertEqual((version["version"], version["min_server_version"]), ("1.5.0", "1.8.0"))
+        self.assertEqual((version["version"], version["min_server_version"]), ("1.6.0", "1.9.0"))
 
 
     def test_raw_and_reference_resolution_options(self):
