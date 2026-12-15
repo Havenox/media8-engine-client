@@ -121,7 +121,7 @@ A cozinha finaliza os vídeos, confere sozinha se o áudio ficou bom e se nenhum
 - **Posso mandar um vídeo direto por link (Instagram, YouTube, TikTok) sem baixar no meu PC?**
   Sim! Só colar o link no chat (ou colocar num `.txt` dentro de `referencias\`) e dizer se é **vídeo de referência** ou **vídeo pra usar na edição**. A cozinha baixa direto lá e não suja seu PC.
 - **Deu erro na hora de conectar, o que faço?**
-  Confira se o PC forte está ligado e se os dois estão na mesma internet, e diga ao assistente: *"Roda o teste de conexão pra mim"*.
+  Confira se o PC forte está ligado, se os dois estão na mesma internet e — se você estiver usando o **Codex, Claude Code ou Cursor** — verifique se o chat tem **permissão de acesso à rede/Full Access** (em modo sandbox restrito, o agente não enxerga a rede local `192.168.18.18:8780` nem o GitHub). Depois diga ao assistente: *"Roda o teste de conexão fora do sandbox pra mim"*.
 
 *(Se algum dia quiser ver a cola dos comandos completos, eles ficam em [README.md](./README.md)).*
 
@@ -158,7 +158,7 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 
 ## Atualizar o cliente
 
-Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
+Execute `python m8.py update` ou `.\update.ps1` na branch `main` com acesso à LAN e ao Git remoto. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward e convive normalmente com pastas locais de trabalho (`projetos/`, `.production/`). Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on` (o padrão é **`on`**): `off` exibe apenas a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível automaticamente ao executar `check` (com timeout de `15s` no `check` e `30s` no `update`, configurável via `M8_UPDATE_TIMEOUT`).
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 

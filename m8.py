@@ -464,22 +464,44 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 0
 
 
+_NETWORK_HINT = (
+    "Falha ao conectar na Media8 Engine pela rede local. Se você está executando em sandbox sem rede "
+    "(ex.: Codex/Claude/Cursor em modo restrito), reexecute fora do sandbox com acesso à LAN e ao Git remoto "
+    "antes de declarar o servidor offline."
+)
+
+
 def _emit_update_result(result: dict) -> None:
     payload = m8_update.ordered_result(result)
     if payload["reload_required"]:
         print("STOP: reload the updated instructions before replying or running another command.", file=sys.stderr)
         print("See reload_files in the JSON and confirm which files were reloaded.", file=sys.stderr)
+    elif payload.get("health_error"):
+        print(
+            f"server_unreachable: {payload['health_error']} "
+            "(verifique se o comando rodou em sandbox sem rede; reexecute fora do sandbox com acesso a LAN e ao Git remoto)",
+            file=sys.stderr,
+        )
     elif payload.get("update_error"):
         print(f"{payload['status']}: {payload['update_error']}", file=sys.stderr)
     _emit(payload)
 
 
 def cmd_update(_args: argparse.Namespace) -> int:
+    health_error = None
     try:
         health = _http_json("GET", "/health", timeout=4)
-    except (RuntimeError, OSError):
+    except (RuntimeError, OSError) as exc:
         health = {}
-    result = m8_update.update(REPO_ROOT, health)
+        health_error = m8_update.sanitize_error(exc)
+    result = m8_update.update(
+        REPO_ROOT,
+        health,
+        timeout=m8_update.fetch_timeout(m8_update.DEFAULT_UPDATE_FETCH_TIMEOUT),
+    )
+    if health_error:
+        result["health_error"] = health_error
+        result["network_hint"] = _NETWORK_HINT
     if "client_below_minimum" not in result:
         installed = m8_update.local_version(REPO_ROOT)
         result["client_below_minimum"] = m8_update.below_minimum(installed["version"], health)
@@ -488,10 +510,12 @@ def cmd_update(_args: argparse.Namespace) -> int:
 
 
 def cmd_check(_args: argparse.Namespace) -> int:
+    health_error = None
     try:
         health = _http_json("GET", "/health", timeout=4)
-    except (RuntimeError, OSError):
+    except (RuntimeError, OSError) as exc:
         health = {}
+        health_error = m8_update.sanitize_error(exc)
     installed = m8_update.local_version(REPO_ROOT)
     versions = {
         "client_version": installed["version"], "engine_version": health.get("engine_version"),
@@ -500,7 +524,7 @@ def cmd_check(_args: argparse.Namespace) -> int:
         "client_below_minimum": m8_update.below_minimum(installed["version"], health),
         "reload_skills": False,
     }
-    mode = os.environ.get("M8_AUTO_UPDATE", "notify").strip().lower()
+    mode = os.environ.get("M8_AUTO_UPDATE", "on").strip().lower()
     if mode not in ("off", "notify", "on"):
         raise ValueError("M8_AUTO_UPDATE aceita off, notify ou on")
     try:
@@ -532,8 +556,11 @@ def cmd_check(_args: argparse.Namespace) -> int:
         "exports_root_exists": bool(exp_root and exp_root.is_dir()),
         "default_brand_kit": _default_brand_kit(),
     }
+    if health_error:
+        payload["health_error"] = health_error
+        payload["network_hint"] = _NETWORK_HINT
     if mode != "off":
-        candidate = m8_update.inspect(REPO_ROOT, health, timeout=4, cache_key=_base_url())
+        candidate = m8_update.inspect(REPO_ROOT, health, timeout=m8_update.fetch_timeout(), cache_key=_base_url())
         update = candidate
         if mode == "on" and candidate["status"] == "update_available":
             update = m8_update.update(REPO_ROOT, health, inspected=candidate)

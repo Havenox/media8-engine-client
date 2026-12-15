@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -16,6 +17,9 @@ _SEMVER = re.compile(
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?", re.ASCII,
 )
 CACHE_TTL = 300
+DEFAULT_GIT_TIMEOUT = 15
+DEFAULT_FETCH_TIMEOUT = 15
+DEFAULT_UPDATE_FETCH_TIMEOUT = 30
 RELOAD_ACTION = (
     "STOP: client updated and instructions changed. Re-read every file in reload_files "
     "from disk BEFORE answering the user or running any other command, then state which files were reloaded."
@@ -74,7 +78,20 @@ def ordered_result(result):
     }
 
 
-def git(root, *args, timeout=5):
+def fetch_timeout(default=DEFAULT_FETCH_TIMEOUT):
+    raw = os.environ.get("M8_UPDATE_TIMEOUT", "").strip()
+    if not raw:
+        return float(default)
+    try:
+        value = float(raw)
+    except ValueError:
+        return float(default)
+    if not math.isfinite(value) or value <= 0:
+        return float(default)
+    return max(1.0, value)
+
+
+def git(root, *args, timeout=DEFAULT_GIT_TIMEOUT):
     return subprocess.run(
         ["git", *args], cwd=root, text=True, encoding="utf-8", errors="replace",
         capture_output=True, check=True, timeout=timeout,
@@ -82,15 +99,61 @@ def git(root, *args, timeout=5):
     ).stdout.strip()
 
 
+def dirty_tracked_files(root):
+    raw = git(root, "status", "--porcelain", "--untracked-files=no")
+    files = []
+    for line in raw.splitlines():
+        if not line.strip():
+            continue
+        if len(line) >= 3 and line[2] == " ":
+            path = line[3:].strip()
+        elif len(line) >= 2 and line[1] == " ":
+            path = line[2:].strip()
+        else:
+            path = line.strip()
+        if " -> " in path:
+            path = path.split(" -> ", 1)[1].strip()
+        path = path.strip('"')
+        if path:
+            files.append(path)
+    return files
+
+
 def workspace_status(root):
     if git(root, "branch", "--show-current") != "main":
         return "blocked_branch"
-    if git(root, "status", "--porcelain"):
+    if dirty_tracked_files(root):
         return "blocked_dirty"
     return None
 
 
-def candidate(root, *, timeout, cache_key=None):
+def untracked_conflicts(root, incoming_paths):
+    raw = git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    incoming = [p.strip("/") for p in incoming_paths if p and p.strip("/")]
+    untracked = [p.strip("/") for p in raw.split("\0") if p and p.strip("/")]
+    conflicts = [
+        u for u in untracked
+        if any(u == inc or u.startswith(inc + "/") or inc.startswith(u + "/") for inc in incoming)
+    ]
+    return sorted(set(conflicts))
+
+
+def _workspace_block_error(status, root, conflicts=None):
+    if status == "blocked_branch":
+        return "Branch atual diferente de main; auto-update exige branch main."
+    if conflicts:
+        shown = ", ".join(conflicts[:3]) + ("..." if len(conflicts) > 3 else "")
+        return f"Arquivo local não rastreado colide com a atualização: {shown}"
+    dirty = dirty_tracked_files(root)
+    shown = ", ".join(dirty[:3]) + ("..." if len(dirty) > 3 else "")
+    return (
+        f"Arquivos rastreados modificados localmente: {shown}"
+        if shown
+        else "Workspace com alterações locais pendentes."
+    )
+
+
+def candidate(root, *, timeout=DEFAULT_FETCH_TIMEOUT, cache_key=None):
     cache = root / ".m8-update-cache.json"
     head = git(root, "rev-parse", "HEAD")
     if cache_key:
@@ -103,7 +166,21 @@ def candidate(root, *, timeout, cache_key=None):
                 return saved["candidate"]
         except (OSError, ValueError, KeyError, TypeError):
             pass
-    git(root, "fetch", "origin", "main", timeout=timeout)
+    try:
+        git(root, "fetch", "origin", "main", timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        try:
+            local_remote = git(root, "rev-parse", "--verify", "origin/main")
+            if local_remote and local_remote != head:
+                git(root, "merge-base", "--is-ancestor", head, local_remote)
+                remote = json.loads(git(root, "show", f"{local_remote}:version.json"))
+                return {
+                    "commit": local_remote, "local_commit": head, **remote,
+                    "fetch_warning": _update_error(exc),
+                }
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            pass
+        raise
     commit = git(root, "rev-parse", "origin/main")
     remote = json.loads(git(root, "show", f"{commit}:version.json"))
     record = {"commit": commit, "local_commit": head, **remote}
@@ -161,7 +238,11 @@ def _update_error(exc):
     return line[:200] or "Falha ao consultar ou atualizar o repositório Git."
 
 
-def inspect(root, health, *, timeout=5, cache_key=None):
+def sanitize_error(exc):
+    return _update_error(exc)
+
+
+def inspect(root, health, *, timeout=DEFAULT_FETCH_TIMEOUT, cache_key=None):
     installed = local_version(root)
     result = {
         "client_version": installed["version"], "engine_version": health.get("engine_version"),
@@ -174,6 +255,8 @@ def inspect(root, health, *, timeout=5, cache_key=None):
         result["client_below_minimum"] = semver(installed["version"]) < semver(health["min_client_version"])
         remote = candidate(root, timeout=timeout, cache_key=cache_key)
         result.update(remote_version=remote["version"], remote_min_server_version=remote["min_server_version"])
+        if remote.get("fetch_warning"):
+            result["fetch_warning"] = remote["fetch_warning"]
         if semver(health["engine_version"]) < semver(remote["min_server_version"]):
             return {**result, "status": "blocked_server_older"}
         if semver(remote["version"]) < semver(health["min_client_version"]):
@@ -185,22 +268,37 @@ def inspect(root, health, *, timeout=5, cache_key=None):
         return {**result, "status": "update_check_unavailable", "update_error": _update_error(exc)}
 
 
-def update(root: Path, health, *, inspected=None):
+def update(root: Path, health, *, inspected=None, timeout=DEFAULT_UPDATE_FETCH_TIMEOUT):
     try:
         blocked = workspace_status(root)
         if blocked:
-            return {"status": blocked, "updated": False, "reload_skills": False}
-        result = inspected or inspect(root, health)
+            return {
+                "status": blocked, "updated": False, "reload_skills": False,
+                "update_error": _workspace_block_error(blocked, root),
+            }
+        result = inspected or inspect(root, health, timeout=timeout)
         if result["status"] != "update_available":
             return result
         old, target = result["local_commit"], result["commit"]
-        if git(root, "rev-parse", "HEAD") != old or workspace_status(root):
+        if git(root, "rev-parse", "HEAD") != old:
             return {**result, "status": "blocked_workspace_changed"}
+        blocked = workspace_status(root)
+        if blocked:
+            return {
+                **result, "status": "blocked_workspace_changed",
+                "update_error": _workspace_block_error(blocked, root),
+            }
         try:
             git(root, "merge-base", "--is-ancestor", old, target)
         except subprocess.CalledProcessError:
             return {**result, "status": "blocked_non_fast_forward"}
-        paths = git(root, "diff", "--name-only", "--no-renames", "-z", f"{old}..{target}").split("\0")
+        paths = [p for p in git(root, "diff", "--name-only", "--no-renames", "-z", f"{old}..{target}").split("\0") if p]
+        conflicts = untracked_conflicts(root, paths)
+        if conflicts:
+            return {
+                **result, "status": "blocked_dirty", "updated": False, "reload_skills": False,
+                "update_error": _workspace_block_error("blocked_dirty", root, conflicts),
+            }
         reload_files = sorted({p for p in paths if p == "AGENTS.md" or p.startswith(".agents/skills/")})
         # A origem local fixa o objeto inspecionado. Um segundo fetch do remoto poderia trocar a versão.
         git(root, "pull", "--ff-only", ".", target, timeout=30)
@@ -208,6 +306,7 @@ def update(root: Path, health, *, inspected=None):
             tests = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
                 cwd=root, capture_output=True, timeout=180,
+                env={**os.environ, "M8_AUTO_UPDATE": "off"},
             )
             tests_ok = tests.returncode == 0
         except (OSError, subprocess.TimeoutExpired):

@@ -113,9 +113,24 @@ Use `PATCH` para correções, documentação e ajustes internos. Use `MINOR` par
 
 ## Atualizar o cliente
 
-Execute `python m8.py update` ou `.\update.ps1` com a branch `main` limpa. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on`. `off` exibe a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível ao executar `check`, quando o checkout está apto.
+Execute `python m8.py update` ou `.\update.ps1` na branch `main` com acesso à LAN e ao Git remoto. O atualizador verifica as versões mínimas dos dois lados antes de aplicar fast-forward. Pastas locais de trabalho não rastreadas (`projetos/`, `.production/`, `prontos/`, `entregas/`, `tmp/`) são ignoradas no `.gitignore` e não bloqueiam o auto-update — apenas arquivos rastreados modificados localmente, branch diferente de `main` ou colisão direta de caminho impedem a atualização.
+
+Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on` (o padrão passou a ser **`on`**). `off` exibe apenas a compatibilidade no `check`, `notify` avisa sobre versão disponível com cache de cinco minutos e `on` aplica a atualização compatível automaticamente ao executar `check`. O timeout do `git fetch` é `15s` no `check` e `30s` no `update` (configurável por `M8_UPDATE_TIMEOUT`), com fallback para `origin/main` já baixado localmente quando houver.
+
+**Para agentes com sandbox (Codex, Claude Code, Cursor):** rode `python m8.py check`, `python m8.py update` e todos os comandos `m8.py` fora de sandbox sem rede (com acesso à LAN `192.168.18.18:8780` e ao Git remoto). Se `/health` falhar, `check` e `update` emitem `health_error` e `network_hint` indicando a saída do sandbox antes de concluir que o servidor está offline.
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
+
+
+## Alterações da versão 1.6.1
+
+Mantém o requisito mínimo de engine `1.9.0`. Endurece o auto-update e a detecção de sandbox/rede:
+
+- `M8_AUTO_UPDATE=on` passa a ser o padrão quando omitido (inclusive em `.env.example`).
+- `.gitignore` passa a ignorar `projetos/`, `.production/`, `prontos/`, `entregas/` e `tmp/`.
+- `m8_update.py` verifica apenas arquivos rastreados modificados e colisões diretas de caminho, evitando `blocked_dirty` por pastas locais de trabalho.
+- Timeout do `git fetch` ampliado para `15s` no `check` e `30s` no `update` (configurável por `M8_UPDATE_TIMEOUT`), com fallback para `origin/main` já baixado localmente em falhas transitórias de rede.
+- `check` e `update` passam a expor `health_error` e `network_hint` quando `/health` estiver inacessível, e `AGENTS.md` + `editar-video-m8` exigem execução fora de sandbox sem rede.
 
 
 ## Alterações da versão 1.6.0

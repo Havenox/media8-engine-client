@@ -148,16 +148,16 @@ class TestSafeUpdate(unittest.TestCase):
         self.run_git(self.checkout, "pull", "--ff-only")
         instructions = ["AGENTS.md", ".agents/skills/editar-video-m8/SKILL.md"]
         version = m8_update.local_version(m8.REPO_ROOT)
-        self.assertEqual(version, {"version": "1.6.0", "min_server_version": "1.9.0"})
+        self.assertEqual(version, {"version": "1.6.1", "min_server_version": "1.9.0"})
         self.publish(version["version"], version["min_server_version"],
                      files={name: (m8.REPO_ROOT / name).read_text(encoding="utf-8")
-                            for name in [*instructions, "m8.py", "m8_update.py", "voice_cli.py"]})
+                            for name in [*instructions, ".gitignore", "m8.py", "m8_update.py", "voice_cli.py"]})
 
         with redirect_stderr(io.StringIO()) as err:
             payload = self.check("on", health)
         self.assertEqual(payload["status"], "updated")
         self.assertEqual(payload["previous_client_version"], "1.4.1")
-        self.assertEqual(payload["client_version"], "1.6.0")
+        self.assertEqual(payload["client_version"], "1.6.1")
         self.assertTrue(payload["compatible"] and payload["tests_ok"])
         self.assertTrue(payload["reload_required"] and payload["reload_skills"] and payload["cli_changed"])
         self.assertEqual(payload["reload_files"], sorted(instructions))
@@ -240,11 +240,16 @@ class TestSafeUpdate(unittest.TestCase):
         self.assertTrue(payload["client_below_minimum"])
         self.assertIn("python m8.py update", payload["action_required"])
         self.assertFalse(payload["reload_required"])
-        (self.checkout / "dirty.txt").touch()
+        (self.checkout / "version.json").write_text(
+            json.dumps({"version": "1.0.0", "min_server_version": "1.0.0", "local_edit": True}),
+            encoding="utf-8",
+        )
         with (patch.object(m8, "REPO_ROOT", self.checkout), patch.object(m8, "_http_json", return_value=health),
-              redirect_stdout(io.StringIO()) as out):
+              redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO())):
             self.assertEqual(m8.main(["update"]), 1)
         payload = json.loads(out.getvalue())
+        self.assertEqual(payload["status"], "blocked_dirty")
+        self.assertIn("version.json", payload["update_error"])
         self.assertTrue(payload["client_below_minimum"])
         self.assertIn("python m8.py update", payload["action_required"])
 
@@ -311,15 +316,98 @@ class TestSafeUpdate(unittest.TestCase):
         self.real_check()
 
     def test_dirty_and_branch_are_never_merged(self):
-        self.publish("1.0.1", "1.0.0")
-        dirty = self.checkout / "notes.txt"
-        dirty.write_text("keep")
-        self.assertEqual(self.check("on")["status"], "blocked_dirty")
-        self.assertEqual(dirty.read_text(), "keep")
-        dirty.unlink()
+        self.publish("1.0.1", "1.0.0", files={"tracked.txt": "v1"})
+        (self.checkout / "projetos" / "popcine").mkdir(parents=True)
+        (self.checkout / "projetos" / "popcine" / "voz.py").write_text("print('local')", encoding="utf-8")
+        (self.checkout / ".production").mkdir(parents=True)
+        (self.checkout / ".production" / "state.json").write_text('{"ok": true}', encoding="utf-8")
+        notes = self.checkout / "notes.txt"
+        notes.write_text("keep", encoding="utf-8")
+
+        updated = self.check("on")
+        self.assertEqual(updated["status"], "updated")
+        self.assertEqual(updated["client_version"], "1.0.1")
+        self.assertEqual(notes.read_text(encoding="utf-8"), "keep")
+        self.assertEqual(
+            (self.checkout / "projetos" / "popcine" / "voz.py").read_text(encoding="utf-8"),
+            "print('local')",
+        )
+        self.assertEqual(
+            (self.checkout / ".production" / "state.json").read_text(encoding="utf-8"),
+            '{"ok": true}',
+        )
+
+        self.publish("1.0.2", "1.0.0", files={"tracked.txt": "v2"})
+        tracked = self.checkout / "tracked.txt"
+        tracked.write_text("local edit", encoding="utf-8")
+        with redirect_stderr(io.StringIO()):
+            blocked_tracked = self.check("on")
+        self.assertEqual(blocked_tracked["status"], "blocked_dirty")
+        self.assertIn("tracked.txt", blocked_tracked["update_error"])
+        self.assertEqual(tracked.read_text(encoding="utf-8"), "local edit")
+        self.run_git(self.checkout, "checkout", "--", "tracked.txt")
+
+        self.assertEqual(self.check("on")["status"], "updated")
+
+        self.publish("1.0.3", "1.0.0", files={"collision.py": "remote"})
+        collision = self.checkout / "collision.py"
+        collision.write_text("local collision", encoding="utf-8")
+        with redirect_stderr(io.StringIO()):
+            blocked_collision = self.check("on")
+        self.assertEqual(blocked_collision["status"], "blocked_dirty")
+        self.assertIn("collision.py", blocked_collision["update_error"])
+        self.assertEqual(collision.read_text(encoding="utf-8"), "local collision")
+        collision.unlink()
+
         self.run_git(self.checkout, "switch", "-c", "feature")
-        self.assertEqual(self.check("on")["status"], "blocked_branch")
-        self.assertEqual(m8_update.local_version(self.checkout)["version"], "1.0.0")
+        with redirect_stderr(io.StringIO()):
+            blocked_branch = self.check("on")
+        self.assertEqual(blocked_branch["status"], "blocked_branch")
+        self.assertTrue(blocked_branch["update_error"])
+        self.assertEqual(m8_update.local_version(self.checkout)["version"], "1.0.2")
+
+    def test_fetch_failure_falls_back_to_already_fetched_origin_main(self):
+        self.publish("1.0.1", "1.0.0")
+        self.run_git(self.checkout, "fetch", "origin", "main")
+        real_git = m8_update.git
+
+        def timeout_fetch(root, *args, **kwargs):
+            if args[0] == "fetch":
+                raise subprocess.TimeoutExpired(["git", "fetch"], 15)
+            return real_git(root, *args, **kwargs)
+
+        with patch.object(m8_update, "git", side_effect=timeout_fetch):
+            payload = self.check("on")
+        self.assertEqual(payload["status"], "updated")
+        self.assertEqual(payload["client_version"], "1.0.1")
+        self.assertIn("Tempo limite excedido", payload["fetch_warning"])
+
+    def test_default_auto_update_mode_is_on(self):
+        self.publish("1.0.1", "1.0.0")
+        with (patch.dict(os.environ, {}, clear=False),
+              patch.object(m8, "REPO_ROOT", self.checkout),
+              patch.object(m8, "ENV_FILE", self.checkout / ".env"),
+              patch.object(m8, "_http_json", side_effect=lambda method, route, **kw: HEALTH if route == "/health" else {}),
+              redirect_stdout(io.StringIO()) as out):
+            os.environ.pop("M8_AUTO_UPDATE", None)
+            self.assertEqual(m8.main(["check"]), 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["status"], "updated")
+        self.assertEqual(payload["client_version"], "1.0.1")
+
+    def test_health_connection_error_exposes_health_error_and_network_hint(self):
+        with (patch.dict(os.environ, {"M8_AUTO_UPDATE": "on"}),
+              patch.object(m8, "REPO_ROOT", self.checkout),
+              patch.object(m8, "ENV_FILE", self.checkout / ".env"),
+              patch.object(m8, "_http_json", side_effect=OSError("WinError 10060: timed out")),
+              redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err):
+            self.assertEqual(m8.main(["check"]), 1)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["status"], "server_version_unavailable")
+        self.assertIn("WinError", payload["health_error"])
+        self.assertIn("timed out", payload["health_error"])
+        self.assertIn("sandbox", payload["network_hint"])
+        self.assertIn("server_unreachable:", err.getvalue())
 
 
 class TestApprovalCLI(unittest.TestCase):

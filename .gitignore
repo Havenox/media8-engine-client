@@ -5,3 +5,8 @@ __pycache__/
 *.part
 .pytest_cache/
 .m8-update-cache.json
+projetos/
+.production/
+prontos/
+entregas/
+tmp/
