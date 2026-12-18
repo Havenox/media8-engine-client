@@ -68,7 +68,7 @@ class TestVoiceCLI(unittest.TestCase):
         with patch.dict("os.environ", {"M8_AUTO_UPDATE": "off"}):
             rc_chk, out_chk, _, _ = self.invoke(
                 ["check"],
-                [{"status": "ok", "engine_version": "1.9.0", "min_client_version": "1.0.0"}, sats, {"busy": False}],
+                [{"status": "ok", "engine_version": "1.12.0", "min_client_version": "1.0.0"}, sats, {"busy": False}],
             )
         self.assertEqual(rc_chk, 0)
         payload = json.loads(out_chk)

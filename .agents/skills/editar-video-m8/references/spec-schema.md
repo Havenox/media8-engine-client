@@ -198,6 +198,23 @@ O exemplo é um patch para derivar de um preset existente. `ref_profile` identif
 | `beat-zoom-pulse@v1` | `scale_from`, `scale_peak`, `scale_to`, `origin`, `ease`. Usa `hf/assets/cut.mp4`. |
 | `kinetic-headline@v1` | `tokens`, `font_token`, `max_lines` |
 | `liquid-glass-card@1.0.0` | `variant`, `title`, `subtitle`, `radius_px`, `refraction_strength`, `tint_token`, `safe_contrast: true`. Opcional `luminance` entre 0 e 1. |
+| `character-presenter-25d@1.0.0` | `character_asset` (ex.: `"character"` via `library:` ou `assets/...`), `rig_asset` opcional, `envelope_asset` (`"assets/gerado/voice-envelope.json"`), `wand_length_px` (`240`), `wand_fixed_length: true`, `wand_direction_only: true`, `hide_on_final_card: true`, `events`. |
+
+### `overlay_profiles` e `Asset Library` (`1.12.0+`)
+
+```json
+{
+  "edit_preset": "2-5d-isometric-vector-animation@1.0.0",
+  "overlay_profiles": ["popcine_ciclope"],
+  "narration_source": "inbox/voz.flac",
+  "assets": {
+    "character": "library:ciclope-professor@1.0.0"
+  },
+  "refresh_profiles": false
+}
+```
+
+Use `python m8.py overlay-profiles resolve popcine_ciclope` para inspecionar as chaves e `motion_defaults` injetadas pelo perfil antes de compilar. Os hashes resolvidos ficam congelados no sidecar aditivo `recipe/library-lock.json`.
 
 Use `assets: {"recorte":"assets/cutouts/gancho.webm"}` para mapear IDs a arquivos em `hf/assets`. Fontes de módulo são `font`, `fallback_font` ou `quote_font` da identidade efetiva. `area` é `[x,y,largura,altura]` normalizada. Escolha IDs únicos e evite sobreposição de áreas na mesma camada/trilha. O preset listaria o pulso como `"motion_modules":["beat-zoom-pulse@1.0.0"]`.
 

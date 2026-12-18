@@ -33,9 +33,14 @@ O comando `python m8.py projects` lista os projetos sem calcular tamanhos. Use `
 
 WARM v2 preserva toda a árvore visível do projeto, inclusive `inbox/`, `inbox/references/` e diretórios vazios. Para retomar a edição, use `tier <slug> --to HOT`. A restauração mantém a geração WARM no NAS para rollback. COLD v2 preserva `recipe/` e, por padrão, os renders em seus caminhos originais. Use `--no-keep-renders` para guardar só a receita. Consulte `hydrate-check` para conferir originais esperados em COLD ou em snapshots legados v1.
 
-## Perfis versionados
+## Perfis versionados, Asset Library e Overlay Profiles
 
 Selecione um `edit-preset` por projeto. O servidor seleciona inicialmente `media8-preset-v1` se o campo for omitido. Use `ref-profiles` para evidências e `Brand-Kit` para identidade e preferências por categoria. Vincule a revisão e o hash ao registrar um parecer visual.
+
+Para apresentadores, logos ou props reutilizáveis e combinações aditivas recorrentes entre clientes (`Plano 025`, engine `1.12.0+`):
+- **`Overlay Profiles` combináveis:** consulte `python m8.py overlay-profiles list` / `get <alias>` (ou `m8_overlay_profiles_list` / `m8_overlay_profiles_get`) sempre que o pedido mencionar um apresentador/overlay recorrente por apelido (ex.: `popcine_ciclope`). Aplique via `--overlay-profile <id_ou_alias>` em `python m8.py compile` ou `"overlay_profiles": [...]` no `spec.json` sem clonar o `Brand-Kit` nem o `edit-preset` base.
+- **`Asset Library` central versionada:** liste com `python m8.py assets list`, inspecione com `assets get <id@versao>`, promova arquivos aprovados de um projeto HOT com `assets promote --from-project <slug> ...` ou publique `.zip`/pasta de dados puros (`.svg`, `.glb`, `.png`, `.webp`, `.woff2`, `.ogg`, `.flac`, `rig.json` — nunca `.js`/`.html`) com `assets publish` (ou via `m8_library_assets_*`). Projetos que usam a biblioteca recebem o sidecar aditivo `recipe/library-lock.json` mantendo compatibilidade reversa com `recipe/resolved-config.json`.
+- **Lip-sync e `voice-envelope`:** use `python m8.py voice-envelope <slug>` para extrair/consultar a curva RMS por quadro (`hf/assets/gerado/voice-envelope.json`) utilizada pelo módulo `character-presenter-25d@1.0.0`.
 
 ## Escopo do pedido e aprovação
 

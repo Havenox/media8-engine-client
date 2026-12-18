@@ -1,4 +1,4 @@
 {
-  "version": "1.6.1",
-  "min_server_version": "1.9.0"
+  "version": "1.7.0",
+  "min_server_version": "1.12.0"
 }

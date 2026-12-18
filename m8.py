@@ -26,6 +26,7 @@ from pathlib import Path
 from download_batch import download_one, run_batch
 from typing import Any
 
+import library_cli
 import m8_update
 import voice_cli
 
@@ -1274,6 +1275,16 @@ def cmd_default_preset(args: argparse.Namespace) -> int:
 
 def cmd_compile(args: argparse.Namespace) -> int:
     spec = json.loads(Path(args.spec).expanduser().read_text(encoding="utf-8"))
+    if getattr(args, "overlay_profile", None):
+        spec["overlay_profiles"] = list(
+            dict.fromkeys([*(spec.get("overlay_profiles") or []), *args.overlay_profile])
+        )
+    if getattr(args, "brand_kit", None):
+        spec["brand_kit"] = args.brand_kit
+    if getattr(args, "edit_preset", None):
+        spec["edit_preset"] = args.edit_preset
+    if getattr(args, "refresh_profiles", False):
+        spec["refresh_profiles"] = True
     body = {"spec": spec, "force_unlocked_only": not args.overwrite_locked}
     _emit(_http_json("POST", f"/v1/projects/{urllib.parse.quote(args.project_id)}/scene-compile", body))
     return 0
@@ -1756,6 +1767,10 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("project_id")
     cp.add_argument("--spec", required=True)
     cp.add_argument("--overwrite-locked", action="store_true")
+    cp.add_argument("--overlay-profile", action="append", help="Aplica overlay-profile pelo ID ou alias (ex.: popcine_ciclope). Repetível.")
+    cp.add_argument("--brand-kit", help="Define ou sobrescreve brand_kit no spec antes de compilar.")
+    cp.add_argument("--edit-preset", help="Define ou sobrescreve edit_preset no spec antes de compilar.")
+    cp.add_argument("--refresh-profiles", action="store_true", help="Ignora pin anterior para atualizar versões.")
     cp.set_defaults(func=cmd_compile)
 
     rn = sub.add_parser("render")
@@ -1877,6 +1892,18 @@ def build_parser() -> argparse.ArgumentParser:
         _add_async_flags,
         _add_portaria_flags,
         deps={"http_json": _http_json, "emit": _emit, "heavy_job": _heavy_job},
+    )
+
+    library_cli.register_library_subparsers(
+        sub,
+        deps={
+            "http_json": _http_json,
+            "emit": _emit,
+            "parse_json_arg": _parse_json_arg,
+            "base_url": _base_url,
+            "auth_headers": _auth_headers,
+            "http_error_cls": EngineHTTPError,
+        },
     )
 
     return p

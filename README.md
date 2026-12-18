@@ -59,10 +59,13 @@ Também é possível apontar qualquer pasta fora de `M8_PROJECTS_ROOT` ou passar
 | `upload-project <slug> <pasta>` | Inicializa projeto e envia `brutos/`, `assets/` e `referencias/` via streaming SHA-256. |
 | `ingest-url <url> --intent ...` | Baixa vídeo da internet direto no servidor sem deixar lixo no downloader. |
 | `brand-kits [kit_id]` · `brand-kit-save` · `brand-kit-evolve` | Lista, cria e evolui Brand Kits vivos com versionamento e changelog. |
+| `assets <list\|get\|download\|publish\|promote>` | Consulta, baixa, publica (`.zip`/pasta) ou promove arquivos de projetos HOT para a `Asset Library` central. |
+| `overlay-profiles <list\|get\|resolve\|publish>` (`overlays`) | Descobre aliases (`popcine_ciclope`), combina e publica perfis complementares aditivos. |
+| `voice-envelope <slug>` | Extrai ou consulta a curva RMS por quadro da narração (`voice-envelope.json`). |
 | `voice <grupo> ...` | Modelos, perfis/clonagem, geração TTS (`Brand-Kit.voice`), efeitos `pedalboard`, Stories, dublagem zero-copy e capturas via `m8-voicebox`. |
 | `feedback <slug>` | Registra/lista ajustes do projeto e promove regras para um Brand Kit. |
 | `wave-cut` · `transcribe` · `slice-broll` · `cutout` · `rea-analyze` | Enfileiram e aguardam o resultado. Use `--batch <id>` ou `--no-wait` para receber o ticket imediatamente. |
-| `compile <slug> --spec spec.json` | Compila projeto para HyperFrames preservando cenas `"locked": true`. |
+| `compile <slug> --spec spec.json [--overlay-profile ...]` | Compila projeto para HyperFrames preservando cenas `"locked": true` e aplicando perfis de overlay. |
 | `render <slug>` · `qa <slug>` | Aguardam o job e preservam os downloads de entrega e QA. |
 | `projects [--tier all\|hot\|warm\|cold] [--sizes]` | Lista o catálogo sem tamanhos por padrão. |
 | `scheduler` · `jobs` · `job <id>` · `batch-wait <id>` | Monitora fila GPU/RAM, status de jobs e aguarda lotes multi-projeto. |
@@ -121,6 +124,16 @@ Em `.env`, defina `M8_AUTO_UPDATE=off|notify|on` (o padrão passou a ser **`on`*
 
 **Pare imediatamente** se o JSON de `check` ou `update` trouxer `reload_required: true` ou `reload_skills: true`. Antes de responder ao usuário, citar comandos ou executar qualquer outro comando, releia do disco cada arquivo em `reload_files`. Se a lista estiver ausente ou vazia, releia `AGENTS.md` e `.agents/skills/editar-video-m8/SKILL.md`. Se um caminho tiver sido removido pela atualização, confirme a ausência e descarte as instruções antigas. Na resposta, confirme em uma linha quais arquivos foram atualizados e relidos, mesmo quando o pedido for apenas uma pergunta ou diagnóstico.
 
+
+## Alterações da versão 1.7.0
+
+Exige engine `1.12.0` (Plano 025 — Onda 1). Adiciona suporte nativo na CLI à Biblioteca Central de Assets, Perfis de Overlay combináveis e Voice Envelope:
+
+- `python m8.py assets list|get|download|publish|promote`: consulta e publica dados puros versionados (`.svg`, `.glb`, `.png`, `.woff2`, `rig.json`) com upload multipart `.zip` ou promoção direta de projetos HOT.
+- `python m8.py overlay-profiles list|get|resolve|publish` (alias `overlays`): descoberta por aliases (ex.: `popcine_ciclope`), resolução/combinação e publicação.
+- `python m8.py voice-envelope <slug>`: extração/leitura de `voice-envelope.json` (lip-sync RMS por quadro).
+- `python m8.py compile <slug> --spec spec.json --overlay-profile popcine_ciclope [--brand-kit ...] [--edit-preset ...] [--refresh-profiles]`: injeta perfis e overrides sem editar o `spec.json` manualmente.
+- Instruções atualizadas em `AGENTS.md`, `SKILL.md` e `spec-schema.md` para descoberta automática via auto-update (`reload_skills: true`).
 
 ## Alterações da versão 1.6.1
 

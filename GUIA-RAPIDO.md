@@ -172,3 +172,19 @@ Os comandos pesados já enfileiram e aguardam o resultado. Em paralelo, use `--b
 ## Voz, narração e dublagem (`m8.py voice`)
 
 Use `python m8.py voice generate --project <slug> --brand-kit <kit> --text "..."` para gerar narração aplicando voz, efeitos e glossário fonético do Brand Kit. Use `voice dub` para dublar vídeos do projeto e `voice stories` para montar diálogos multi-track. Comandos pesados aceitam `--request-id`, `--batch` e `--no-wait`. [Comandos completos no README](README.md#alterações-da-versão-160).
+
+## Asset Library, Overlay Profiles e Lip-Sync (`m8.py` 1.7.0+)
+
+```powershell
+# Descobrir assets e perfis complementares disponíveis (incluindo aliases)
+python m8.py assets list
+python m8.py overlay-profiles list
+python m8.py overlay-profiles resolve popcine_ciclope
+
+# Promover um apresentador/recurso de um projeto HOT para a biblioteca central
+python m8.py assets promote --from-project meu-projeto --id ciclope-professor --version 1.0.0 --type character_25d --name "Ciclope Professor" --entrypoint character.svg --file hf/assets/character.svg=character.svg --file hf/assets/rig.json=rig.json
+
+# Compilar já aplicando um overlay-profile e extrair envelope vocal
+python m8.py compile meu-projeto --spec spec.json --overlay-profile popcine_ciclope
+python m8.py voice-envelope meu-projeto
+```
